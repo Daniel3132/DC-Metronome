@@ -8,7 +8,7 @@ import {
   matchingAccentGrouping,
   QUICK_SIGNATURES,
 } from '../../core/meter'
-import { defaultBeats, findPart, practiceAt, practiceWithStart, updateEditedPart, withBpm } from '../../core/settings'
+import { defaultBeats, practiceAt, practiceWithStart, stagePart, stageRef, updatePart, withBpm } from '../../core/settings'
 import type { BeatUnit, CueSettings, GapSettings, Part, PracticeSettings, PulseEvent, Settings, SubdivisionId } from '../../core/types'
 import { readItem, writeItem } from '../../state/uiPrefs'
 import type { SettingsUpdater } from '../../state/useSettings'
@@ -129,11 +129,13 @@ function Cell({ label, aside, kind, children }: CellProps) {
 export function QuickControls({ settings, onChange, getLevel, active, pulse, row: rowId, handle }: QuickControlsProps) {
   const { gap, voice, practice, mixer, cue } = settings
   const [collapsedRows, setCollapsedRows] = useState<RowId[]>(readCollapsedRows)
-  const target = findPart(settings, settings.selected)
+  // What the stage shows: while playing the part that plays (so an edit is heard and seen at once), else the selection.
+  const target = stagePart(settings, pulse)
   const section = target?.part ?? settings.current
+  const targetRef = stageRef(target)
 
   function updateSection(fn: (part: Part) => Part) {
-    onChange((prev) => updateEditedPart(prev, fn))
+    onChange((prev) => updatePart(prev, targetRef, fn))
   }
   const setGap = (patch: Partial<GapSettings>) => onChange((prev) => ({ ...prev, gap: { ...prev.gap, ...patch } }))
   const setCue = (patch: Partial<CueSettings>) => onChange((prev) => ({ ...prev, cue: { ...prev.cue, ...patch } }))

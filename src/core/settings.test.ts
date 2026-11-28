@@ -38,6 +38,7 @@ import {
   clearPicks,
   loopRange,
   pickAll,
+  pickOnly,
   pickRange,
   togglePick,
 } from './settings'
@@ -786,15 +787,12 @@ describe('playbackSettings', () => {
     expect(played.program.enabled).toBe(false)
   })
 
-  it('loops the selected section outside program mode, at the main tempo', () => {
+  it('plays the free rhythm outside program mode even with a section selected (selecting only chooses what is edited)', () => {
     const base = mixed()
     const settings = selectSection({ ...base, program: { enabled: false, loop: false, countIn: false } }, 0)
     const played = playbackSettings(settings)
-    expect(played.program).toEqual({ enabled: true, loop: true, countIn: false })
-    expect(played.sections.map((s) => [s.beatsPerBar, s.tempo])).toEqual([
-      [2, null],
-      [4, null],
-    ])
+    expect(played.program.enabled).toBe(false)
+    expect(played.sections).toEqual([{ ...settings.current, name: '', tempo: null }])
   })
 
   it('makes the sequencer report sections, parts and bars of the program', () => {
@@ -875,49 +873,62 @@ describe('picking several sections', () => {
   const ids = (s: Settings, indexes: number[]) => indexes.map((i) => s.sections[i].id)
   const editing = (s: Settings) => findPart(s, s.selected)?.sectionIndex
 
-  it('Shift picks a range from the selected section, which stays edited', () => {
+  it('Shift+arrows pick a range from the selected section, which stays edited', () => {
     const start = selectSection(five(), 1)
     const next = pickRange(start, 3)
     expect(next.loopSections).toEqual(ids(next, [1, 2, 3]))
     expect(editing(next)).toBe(1)
-    // Backwards from the same anchor.
     const back = pickRange(next, 0)
     expect(back.loopSections).toEqual(ids(back, [0, 1]))
     expect(editing(back)).toBe(1)
-    // Back to the anchor alone: a plain selection.
-    expect(pickRange(back, 1).loopSections).toEqual([])
+    // Back to the anchor alone: only that one plays.
+    expect(pickRange(back, 1).loopSections).toEqual(ids(back, [1]))
   })
 
-  it('Shift with nothing selected just selects', () => {
+  it('Shift+arrow with nothing selected picks just that section', () => {
     const next = pickRange(five(), 2)
     expect(editing(next)).toBe(2)
-    expect(next.loopSections).toEqual([])
+    expect(next.loopSections).toEqual(ids(next, [2]))
+  })
+
+  it('double-click / Shift+click plays only that section; again plays everything', () => {
+    const only = pickOnly(selectSection(five(), 0), 3)
+    expect(only.loopSections).toEqual(ids(only, [3]))
+    expect(editing(only)).toBe(3)
+    // Another section replaces it.
+    const other = pickOnly(only, 1)
+    expect(other.loopSections).toEqual(ids(other, [1]))
+    // The same one again: every section plays, the selection stays.
+    const all = pickOnly(other, 1)
+    expect(all.loopSections).toEqual([])
+    expect(editing(all)).toBe(1)
   })
 
   it('Ctrl adds and removes single sections, in program order', () => {
     let s = selectSection(five(), 3)
     s = togglePick(s, 0)
-    expect(s.loopSections).toEqual(ids(s, [0, 3]))
+    expect(s.loopSections).toEqual(ids(s, [0]))
     expect(editing(s)).toBe(0)
     s = togglePick(s, 4)
-    expect(s.loopSections).toEqual(ids(s, [0, 3, 4]))
-    s = togglePick(s, 4)
-    expect(s.loopSections).toEqual(ids(s, [0, 3]))
+    expect(s.loopSections).toEqual(ids(s, [0, 4]))
+    s = togglePick(s, 2)
+    expect(s.loopSections).toEqual(ids(s, [0, 2, 4]))
     // Taking out the edited one moves editing to another pick.
-    s = togglePick(s, 0)
+    s = togglePick(s, 2)
+    expect(s.loopSections).toEqual(ids(s, [0, 4]))
+    expect(editing(s)).toBe(0)
+    // The last one out: every section plays again, the selection stays.
+    s = togglePick(togglePick(s, 4), 0)
     expect(s.loopSections).toEqual([])
-    expect(editing(s)).toBe(3)
-    // And the last one out selects none.
-    s = togglePick(s, 3)
-    expect(s.selected).toBeNull()
+    expect(editing(s)).toBe(0)
   })
 
-  it('Ctrl+A picks all; selecting one section or clearing drops the picks', () => {
+  it('Ctrl+A picks all; selecting or deselecting keeps the picks; clearing drops them', () => {
     const all = pickAll(selectSection(five(), 2))
     expect(loopRange(all)).toEqual([0, 1, 2, 3, 4])
     expect(editing(all)).toBe(2)
-    expect(selectSection(all, 4).loopSections).toEqual([])
-    expect(selectPart(all, null).loopSections).toEqual([])
+    expect(selectSection(all, 4).loopSections).toEqual(all.loopSections)
+    expect(selectPart(all, null).loopSections).toEqual(all.loopSections)
     const cleared = clearPicks(all)
     expect(cleared.loopSections).toEqual([])
     expect(editing(cleared)).toBe(2)
@@ -929,20 +940,35 @@ describe('picking several sections', () => {
     expect(selectPart(s, { section: other.id, part: other.parts[0].id }).loopSections).toEqual(s.loopSections)
   })
 
-  it('plays only the picked sections, looping from the first, with their repeats and tempos in program mode', () => {
-    let s = togglePick(selectSection(five(), 1), 3)
+  it('plays only the picked sections from the first, with their repeats and tempos in program mode; Loop decides repeating', () => {
+    let s = togglePick(togglePick(five(), 1), 3)
     s = { ...s, program: { enabled: true, loop: false, countIn: false } }
-    const play = playbackSettings(s)
-    expect(play.program).toEqual({ enabled: true, loop: true, countIn: false })
-    expect(play.activeSection).toBe(0)
-    expect(play.sections.map((step) => step.origin?.section)).toEqual([1, 1, 3, 3])
-    expect(play.sections.map((step) => step.tempo)).toEqual([110, 110, 130, 130])
+    const once = playbackSettings(s)
+    expect(once.program).toEqual({ enabled: true, loop: false, countIn: false })
+    expect(once.activeSection).toBe(0)
+    expect(once.sections.map((step) => step.origin?.section)).toEqual([1, 1, 3, 3])
+    expect(once.sections.map((step) => step.tempo)).toEqual([110, 110, 130, 130])
+    expect(playbackSettings({ ...s, program: { ...s.program, loop: true } }).program.loop).toBe(true)
+  })
+
+  it('a single picked section plays once with Loop off, and over and over with Loop on', () => {
+    const s = pickOnly(five(), 2)
+    const once = playbackSettings({ ...s, program: { enabled: true, loop: false, countIn: false } })
+    expect(once.sections.map((step) => step.origin?.section)).toEqual([2, 2])
+    expect(once.program.loop).toBe(false)
+    const looped = playbackSettings({ ...s, program: { enabled: true, loop: true, countIn: false } })
+    expect(looped.program.loop).toBe(true)
+    // The sequencer really stops after one play-through with Loop off: 2 repeats × 2 bars of 5 beats.
+    const seq = createSequencer(once, 0)
+    let beats = 0
+    for (let pulse = seq.next(once); pulse; pulse = seq.next(once)) if (pulse.pulse === 0) beats++
+    expect(beats).toBe(2 * 2 * 5)
   })
 
   it('plays one pass of each at the main tempo outside program mode', () => {
     const s = pickRange(selectSection(five(), 2), 3)
     const play = playbackSettings(s)
-    expect(play.program.loop).toBe(true)
+    expect(play.program.loop).toBe(s.program.loop)
     expect(play.sections.map((step) => step.origin?.section)).toEqual([2, 3])
     expect(play.sections.every((step) => step.tempo === null)).toBe(true)
   })
@@ -959,8 +985,10 @@ describe('picking several sections', () => {
   it('ignores picks of deleted sections and drops stale ones when loading', () => {
     const s = pickRange(selectSection(five(), 0), 1)
     const without = { ...s, sections: s.sections.filter((x) => x.id !== s.sections[1].id) }
-    expect(loopRange(without)).toEqual([])
-    expect(sanitizeSettings(without).loopSections).toEqual([])
+    expect(loopRange(without)).toEqual([0])
+    expect(sanitizeSettings(without).loopSections).toEqual([s.sections[0].id])
     expect(sanitizeSettings(s).loopSections).toEqual(s.loopSections)
+    // Picks do not depend on a selection.
+    expect(sanitizeSettings({ ...s, selected: null }).loopSections).toEqual(s.loopSections)
   })
 })

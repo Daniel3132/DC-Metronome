@@ -6,8 +6,8 @@ import { settingsForRoom, type RoomPlayback } from './room'
 
 export interface MetronomeControls {
   playback: PlaybackSnapshot
-  /** sharedStartAt: room start (Date.now() ms); barSeconds lets a late start snap to the room's next bar. */
-  start: (sharedStartAt?: number, barSeconds?: number) => Promise<void>
+  /** sharedStartAt: when the room's performance started (Date.now() ms); past starts are joined mid-song. */
+  start: (sharedStartAt?: number) => Promise<void>
   prepareAudio: () => Promise<boolean>
   /** Keep the audio context running while idle (in a room, starts arrive outside user gestures). */
   keepAwake: (awake: boolean) => void
@@ -39,9 +39,9 @@ export function useMetronome(settings: Settings, roomPlayback: RoomPlayback | nu
 
   // Re-push right before starting so a start in the same tick as a settings change never plays stale settings.
   // useCallback here is a contract, not a perf memo: App's room-transport effect depends on a stable start.
-  const start = useCallback((sharedStartAt?: number, barSeconds?: number) => {
+  const start = useCallback((sharedStartAt?: number) => {
     engine.setSettings(playbackSettings(latest.current))
-    return engine.start(sharedStartAt, barSeconds)
+    return engine.start(sharedStartAt)
   }, [engine])
 
   const toggle = useCallback(() => {

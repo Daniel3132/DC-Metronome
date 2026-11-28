@@ -483,6 +483,11 @@
   transform: translateX(-50%);
 }
 
+/* Room hints reuse the undo toast's look, without its countdown. */
+.app__notice {
+  padding-block: var(--space-1);
+}
+
 .app__undo-text {
   min-width: 0;
   overflow: hidden;

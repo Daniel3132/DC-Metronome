@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { BeatFlash } from './components/BeatFlash/BeatFlash'
 import { BeatGrid } from './components/BeatGrid/BeatGrid'
 import { MainPanel } from './components/MainPanel/MainPanel'
@@ -16,13 +16,13 @@ import { RoomMenu } from './components/RoomMenu/RoomMenu'
 import { CheckIcon, FlashIcon, MetronomeIcon, SaveIcon, XIcon } from './components/icons/icons'
 import { Button, IconButton, Toggle } from './components/ui/ui'
 import type { PanelProps } from './components/panelTypes'
-import { clampTempoPercent, findPart, practiceAt, selectPart, selectSection, withBpm } from './core/settings'
+import { clampTempoPercent, findPart, practiceAt, selectPart, selectSection, stagePart, stageRef, withBpm } from './core/settings'
 import type { PartRef, Rhythm, Settings } from './core/types'
 import { useKeyboardShortcuts } from './state/useKeyboardShortcuts'
 import { useMetronome } from './state/useMetronome'
-import { useRoom } from './state/room'
+import { lockRoomFields, useRoom } from './state/room'
 import { presetActions, UNDO_MS, usePresets } from './state/usePresets'
-import { useSettings } from './state/useSettings'
+import { useSettings, type SettingsUpdater } from './state/useSettings'
 import './App.css'
 
 type TabId = 'quick' | 'voice' | 'sound' | 'mixer' | 'presets'
@@ -36,6 +36,8 @@ const TABS: readonly { id: TabId; label: string }[] = [
   { id: 'presets', label: 'Presets' },
 ]
 const MAIN_TAB: TabId = 'quick'
+/** How long a room hint stays on screen (ms). */
+const NOTICE_MS = 3500
 
 /** Anything a click can operate. A click on none of these (empty space, a card's background) clears the selection. */
 const CONTROLS = [
@@ -107,10 +109,35 @@ function finishedMessage(settings: Settings): string {
  * actually re-render. Keep the props of the other stage components to slow-changing primitives.
  */
 export default function App() {
-  const [settings, update] = useSettings()
-  const roomSession = useRoom(settings, update)
+  const [settings, setSettings] = useSettings()
+  // The room applies the host's state through the raw setter; everything the user does goes through `update` below.
+  const roomSession = useRoom(settings, setSettings)
   const metronome = useMetronome(settings, roomSession.playback)
   const { playback } = metronome
+
+  // A short message at the bottom of the screen (room hints for guests).
+  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null)
+  const showNotice = useCallback((text: string) => setNotice({ id: Date.now(), text }), [])
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), NOTICE_MS)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
+  // Guests follow the host: their edits to the room's tempo and rhythm are undone (with a hint); the rest stays theirs.
+  // Stable identity (panels pass it to effects), so it reads the latest values from refs.
+  const isGuest = roomSession.isGuest
+  const guestRef = useRef(isGuest)
+  const settingsRef = useRef(settings)
+  useEffect(() => {
+    guestRef.current = isGuest
+    settingsRef.current = settings
+  }, [isGuest, settings])
+  const update = useCallback<SettingsUpdater>((fn) => {
+    if (!guestRef.current) return setSettings(fn)
+    if (lockRoomFields(settingsRef.current, fn(settingsRef.current)).locked) showNotice('The host controls the tempo and rhythm.')
+    setSettings((prev) => lockRoomFields(prev, fn(prev)).settings)
+  }, [setSettings, showNotice])
   const [tab, setTab] = useState<TabId>(MAIN_TAB)
   const { activeName, deleted } = usePresets()
   // Briefly true after the header save button overwrote the active preset (its icon turns into a check).
@@ -119,11 +146,23 @@ export default function App() {
   const tabList = useRef<HTMLDivElement>(null)
   const idBase = useId()
 
+  const roomPlaying = !!roomSession.playback?.playing
+  // The room plays but this device does not (the browser blocked audio, or the guest stopped it here).
+  const localSilent = roomSession.room?.status === 'connected' && roomPlaying && playback.status === 'stopped'
+
   const togglePlayback = () => {
-    // The room is playing but this device is silent (audio blocked, or it failed to start): join in instead of
-    // stopping everyone, since the button here shows "stopped".
-    if (roomSession.room?.status === 'connected' && roomSession.playback?.playing && playback.status === 'stopped') {
+    // Joining in, not stopping everyone: the button here shows "stopped".
+    if (localSilent) {
       enableRoomAudio()
+      return Promise.resolve()
+    }
+    if (roomSession.isGuest) {
+      if (playback.status !== 'stopped') {
+        metronome.stop()
+        showNotice('Stopped on this device. Press play to hear the room again.')
+      } else {
+        showNotice('Only the host can start and stop the room.')
+      }
       return Promise.resolve()
     }
     if (roomSession.toggleTransport()) return Promise.resolve()
@@ -135,13 +174,20 @@ export default function App() {
     const command = roomSession.transport
     if (!command) return
     stopMetronome()
-    if (command.playing) void startMetronome(command.startsAt ?? undefined, command.barSeconds)
+    if (command.playing) void startMetronome(command.startsAt ?? undefined)
   }, [startMetronome, stopMetronome, roomSession.transport])
 
   const inRoom = !!roomSession.room && !roomSession.room.error
   useEffect(() => {
     keepAwake(inRoom)
   }, [keepAwake, inRoom])
+
+  // Out of a room by any route (left, the host closed it, a failed rejoin): the room's playback ends here too.
+  const wasInRoom = useRef(false)
+  useEffect(() => {
+    if (wasInRoom.current && !inRoom) stopMetronome()
+    wasInRoom.current = inRoom
+  }, [inRoom, stopMetronome])
 
   function createRoom() {
     void metronome.prepareAudio()
@@ -165,18 +211,12 @@ export default function App() {
   }
 
   const pulse = playback.status === 'playing' ? playback.pulse : null
-  const { sections } = settings
-  const selected = findPart(settings, settings.selected)
-  // While sections play (program mode, or the selected section looping) the stage follows the playing part; otherwise
-  // it shows what the quick controls edit: the selected part, or the free rhythm.
-  const sectionsPlaying = pulse !== null && (settings.program.enabled || selected !== null)
-  const playingSection = sectionsPlaying ? sections[pulse.sectionIndex] : undefined
-  const playingPart = playingSection?.parts[pulse?.partIndex ?? 0]
-  const shownFrom = playingSection && playingPart
-    ? { section: playingSection, sectionIndex: pulse?.sectionIndex ?? 0, part: playingPart, partIndex: pulse?.partIndex ?? 0 }
-    : selected
+  // The stage shows what plays while playing (the sounding part, or the free rhythm), else the selection; the quick
+  // controls and beat pads edit exactly that (stagePart), so a change is heard and seen at once.
+  const shownFrom = stagePart(settings, pulse)
+  const playingSection = pulse !== null ? shownFrom?.section : undefined
   const shownRhythm: Rhythm = shownFrom?.part ?? settings.current
-  const shownTarget: PartRef | null = shownFrom ? { section: shownFrom.section.id, part: shownFrom.part.id } : null
+  const shownTarget: PartRef | null = stageRef(shownFrom)
   const shownName = shownFrom
     ? [
         shownFrom.section.name.trim() || `Section ${shownFrom.sectionIndex + 1}`,
@@ -306,7 +346,23 @@ export default function App() {
             />
           </span>
           <ThemePicker />
-          <RoomMenu room={roomSession.room} onCreate={createRoom} onJoin={joinRoom} onLeave={leaveRoom} onEnableAudio={enableRoomAudio} />
+          <RoomMenu
+            room={roomSession.room}
+            peers={roomSession.peers}
+            isHost={roomSession.isHost}
+            hostName={roomSession.hostName}
+            hostOnline={roomSession.hostOnline}
+            roomPlaying={roomPlaying}
+            localSilent={localSilent}
+            localError={playback.error}
+            name={roomSession.name}
+            onRename={roomSession.setName}
+            onCreate={createRoom}
+            onJoin={joinRoom}
+            onLeave={leaveRoom}
+            onCloseRoom={roomSession.closeRoom}
+            onEnableAudio={enableRoomAudio}
+          />
           <ShortcutsHelp />
         </div>
       </header>
@@ -408,6 +464,13 @@ export default function App() {
           ))}
         </section>
       </main>
+
+      {notice !== null && (
+        <div key={notice.id} className="app__undo app__notice" role="status">
+          <span className="app__undo-text">{notice.text}</span>
+          <IconButton size="sm" variant="ghost" label="Dismiss" icon={<XIcon size={16} />} onClick={() => setNotice(null)} />
+        </div>
+      )}
 
       {deleted !== null && (
         // Keyed per deletion, so the countdown line restarts when another preset is deleted.

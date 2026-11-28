@@ -33,6 +33,7 @@ import type {
   PracticeAtTarget,
   PracticeSettings,
   ProgramSettings,
+  PulseEvent,
   Rhythm,
   Section,
   Settings,
@@ -358,7 +359,7 @@ function sanitize(raw: unknown): Settings {
     tempoPercent: isNumber(r.tempoPercent) ? clampTempoPercent(r.tempoPercent) : d.tempoPercent,
     sections,
     selected: selected && { section: selected.section.id, part: selected.part.id },
-    loopSections: sanitizeLoopSections(r.loopSections, sections, selected?.section.id ?? null),
+    loopSections: sanitizeLoopSections(r.loopSections, sections),
     current,
     program: {
       enabled: bool(program.enabled, d.program.enabled),
@@ -422,12 +423,11 @@ function sanitize(raw: unknown): Settings {
  * unknown sound ids fall back to 'click' (ids starting with 'custom:' are kept); unknown subdivision / voice
  * pack / atTarget values fall back to defaults; mixer gains are clamped to 0..1. Never throws.
  */
-/** Stored loop picks: known ids in program order, kept only when two or more remain and the selected one is among them. */
-function sanitizeLoopSections(raw: unknown, sections: Section[], selectedId: string | null): string[] {
-  if (!Array.isArray(raw) || selectedId === null) return []
+/** Stored "play only these" picks: the ids of existing sections, in program order (independent of the selection). */
+function sanitizeLoopSections(raw: unknown, sections: Section[]): string[] {
+  if (!Array.isArray(raw)) return []
   const picked = new Set(raw.filter((id): id is string => typeof id === 'string'))
-  const ids = sections.filter((s) => picked.has(s.id)).map((s) => s.id)
-  return ids.length >= 2 && ids.includes(selectedId) ? ids : []
+  return sections.filter((s) => picked.has(s.id)).map((s) => s.id)
 }
 
 export function sanitizeSettings(raw: unknown): Settings {
@@ -497,47 +497,73 @@ export function updateEditedPart(settings: Settings, update: (part: Part) => Par
 }
 
 /**
- * Select a part (null: none, so the free rhythm is edited and played). A ref that points at nothing selects none.
- * Sections picked together stay picked while the selection moves among them; selecting anything else drops them.
+ * The part the stage shows and the quick controls and beat pads edit; null means the free rhythm. While playing it is
+ * whatever plays (the sounding program part, or the free rhythm), so an edit is always heard and seen at once; when
+ * stopped it is the selection. `pulse` is the pulse sounding now (null when stopped).
+ */
+export function stagePart(
+  settings: Settings,
+  pulse: Pick<PulseEvent, 'sectionIndex' | 'partIndex'> | null,
+): FoundPart | null {
+  if (pulse === null) return findPart(settings, settings.selected)
+  const sectionsPlay = (settings.program.enabled && settings.sections.length > 0) || loopRange(settings).length > 0
+  if (!sectionsPlay) return null
+  const section = settings.sections[pulse.sectionIndex]
+  const part = section?.parts[pulse.partIndex]
+  return section && part ? { section, sectionIndex: pulse.sectionIndex, part, partIndex: pulse.partIndex } : null
+}
+
+/** The reference updatePart takes for what the stage shows (see stagePart). */
+export function stageRef(found: FoundPart | null): PartRef | null {
+  return found && { section: found.section.id, part: found.part.id }
+}
+
+/**
+ * Select a part (null: none, so the free rhythm is edited). A ref that points at nothing selects none. The selection
+ * is what the controls edit and, in program mode, where playback starts; it never changes the "play only" picks.
  */
 export function selectPart(settings: Settings, ref: PartRef | null): Settings {
   const found = findPart(settings, ref)
   const selected = found && { section: found.section.id, part: found.part.id }
   const same = selected?.section === settings.selected?.section && selected?.part === settings.selected?.part
   if (same) return settings
-  const keepPicks = selected !== null && settings.loopSections.includes(selected.section)
-  return { ...settings, selected, loopSections: keepPicks ? settings.loopSections : [] }
+  return { ...settings, selected }
 }
 
-/** Indexes of the sections that loop together (two or more, in program order), else []. */
+/**
+ * Indexes of the sections marked "play only these" (one or more, in program order), else []. While any are marked only
+ * they play, from the first, and the Loop switch decides whether they repeat.
+ */
 export function loopRange(settings: Pick<Settings, 'sections' | 'loopSections'>): number[] {
-  if (settings.loopSections.length < 2) return []
+  if (settings.loopSections.length === 0) return []
   const picked = new Set(settings.loopSections)
-  const indexes = settings.sections.flatMap((s, i) => (picked.has(s.id) ? [i] : []))
-  return indexes.length >= 2 ? indexes : []
+  return settings.sections.flatMap((s, i) => (picked.has(s.id) ? [i] : []))
 }
 
-/** The sections at `indexes` picked, section `editIndex` (else the first of them) selected; one pick is a plain selection. */
+/** The sections at `indexes` picked (none: no picks), section `editIndex` (else the first of them) selected. */
 function withPicks(settings: Settings, indexes: number[], editIndex: number | null): Settings {
   const sorted = [...new Set(indexes)].filter((i) => settings.sections[i] !== undefined).sort((a, b) => a - b)
-  if (sorted.length === 0) return selectPart(settings, null)
+  if (sorted.length === 0) return clearPicks(settings)
   const edit = editIndex !== null && sorted.includes(editIndex) ? editIndex : sorted[0]
-  const selected = selectSection(settings, edit)
-  return { ...selected, loopSections: sorted.length >= 2 ? sorted.map((i) => settings.sections[i].id) : [] }
+  return { ...selectSection(settings, edit), loopSections: sorted.map((i) => settings.sections[i].id) }
 }
 
-/** The sections picked now: the loop picks, else the selected section alone, else none. */
-function pickedIndexes(settings: Settings): number[] {
+/**
+ * Double-click or Shift+click: play only section `index` (it becomes the one edited). When it is already the only
+ * one, the picks are dropped and every section plays again.
+ */
+export function pickOnly(settings: Settings, index: number): Settings {
+  const section = settings.sections[index]
+  if (!section) return settings
   const range = loopRange(settings)
-  if (range.length > 0) return range
-  const at = findPart(settings, settings.selected)?.sectionIndex
-  return at === undefined ? [] : [at]
+  if (range.length === 1 && range[0] === index) return clearPicks(selectSection(settings, index))
+  return withPicks(settings, [index], index)
 }
 
-/** Ctrl+click: add section `index` to the picks (it becomes the one edited), or take it out. */
+/** Ctrl+click: add section `index` to the "play only" picks (it becomes the one edited), or take it out. */
 export function togglePick(settings: Settings, index: number): Settings {
   if (!settings.sections[index]) return settings
-  const picked = pickedIndexes(settings)
+  const picked = loopRange(settings)
   if (!picked.includes(index)) return withPicks(settings, [...picked, index], index)
   const rest = picked.filter((i) => i !== index)
   const editing = findPart(settings, settings.selected)?.sectionIndex ?? null
@@ -545,8 +571,8 @@ export function togglePick(settings: Settings, index: number): Settings {
 }
 
 /**
- * Shift+click (or Shift+arrow): pick every section from the selected one (the anchor, which stays edited) to section
- * `index`. With nothing selected, `index` alone is selected.
+ * Shift+arrow keys: pick every section from the selected one (the anchor, which stays edited) to section `index`.
+ * With nothing selected, `index` alone is picked.
  */
 export function pickRange(settings: Settings, index: number): Settings {
   if (!settings.sections[index]) return settings
@@ -563,7 +589,7 @@ export function pickAll(settings: Settings): Settings {
   return withPicks(settings, settings.sections.map((_, i) => i), editing)
 }
 
-/** Drop the loop picks; the selected section stays selected. */
+/** Drop the "play only" picks, so every section plays again; the selection stays. */
 export function clearPicks(settings: Settings): Settings {
   return settings.loopSections.length === 0 ? settings : { ...settings, loopSections: [] }
 }
@@ -575,10 +601,8 @@ export function clearPicks(settings: Settings): Settings {
 export function selectSection(settings: Settings, index: number | null): Settings {
   const section = index === null ? undefined : settings.sections[index]
   if (!section) return selectPart(settings, null)
-  // Selecting one section on its own ends picking several.
-  const single = clearPicks(settings)
-  if (single.selected?.section === section.id && findPart(single, single.selected)) return single
-  return selectPart(single, { section: section.id, part: section.parts[0].id })
+  if (settings.selected?.section === section.id && findPart(settings, settings.selected)) return settings
+  return selectPart(settings, { section: section.id, part: section.parts[0].id })
 }
 
 /** Bars of one pass through a section's parts. */
@@ -672,24 +696,26 @@ function programSteps(sections: Section[]): PlaySection[] {
 
 /**
  * What the engine plays. The sequencer only knows single-meter steps, so sections are expanded into one step per part
- * and repetition (each with its origin). In program mode that is the whole program, starting from the selected section
- * when there is one (activeSection); outside it the selected section
- * loops at the main tempo (one pass, advanced like a looping program), or the free rhythm loops when none is selected.
+ * and repetition (each with its origin).
+ * - Sections marked "play only these": just those, from the first (in program mode with their repeats, tempos and
+ *   count-in; otherwise one pass each at the main tempo). The Loop switch decides whether they repeat.
+ * - Program mode: the whole program, starting at the selected section when there is one (activeSection).
+ * - Otherwise the free rhythm. Selecting a section outside program mode only chooses what the controls edit.
  */
 export function playbackSettings(settings: Settings): PlaybackSettings {
   const { sections, selected, loopSections, current, ...rest } = settings
   const found = findPart(settings, selected)
   const range = loopRange({ sections, loopSections })
   if (range.length > 0) {
-    // Sections picked together: only those play, in program order, over and over from the first. In program mode with
-    // their repeats and tempos (and the count-in); otherwise one pass each at the main tempo, as one selected section.
+    // Only the marked sections play, in program order from the first. In program mode with their repeats and tempos
+    // (and the count-in); otherwise one pass each at the main tempo. They repeat only with the Loop switch on.
     const steps = loopSteps(sections, range, settings.program.enabled)
     const countIn = settings.program.enabled && settings.program.countIn
     return {
       ...rest,
       sections: countIn ? [countInStep(steps[0]), ...steps] : steps,
       activeSection: 0,
-      program: { enabled: true, loop: true, countIn },
+      program: { enabled: true, loop: settings.program.loop, countIn },
     }
   }
   // An empty program has nothing to play: the free rhythm plays instead, as outside program mode.
@@ -702,14 +728,6 @@ export function playbackSettings(settings: Settings): PlaybackSettings {
       return { ...rest, sections: steps.toSpliced(start, 0, countInStep(steps[start])), activeSection: start }
     }
     return { ...rest, sections: steps, activeSection: start }
-  }
-  if (found) {
-    return {
-      ...rest,
-      sections: sectionSteps(found.section, found.sectionIndex, 1, null),
-      activeSection: 0,
-      program: { enabled: true, loop: true, countIn: false },
-    }
   }
   return {
     ...rest,

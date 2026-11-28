@@ -19,6 +19,7 @@ import {
   loopRange,
   makeId,
   pickAll,
+  pickOnly,
   pickRange,
   sectionBars,
   selectPart,
@@ -174,11 +175,10 @@ export function ProgramPanel({
 
   const { playback } = metronome
   const pulse = playback.status === 'playing' ? playback.pulse : null
-  // Program mode plays the sections; outside it the selected section loops (and the free rhythm plays when none is).
-  const playingIndex = pulse && (program.enabled || selected) ? pulse.sectionIndex : -1
-
-  // Sections picked together (Ctrl/Shift+click): only those play, looping.
+  // Sections marked "play only these" (double-click, Shift+click, Ctrl+click): only those play; Loop decides repeating.
   const loop = loopRange(settings)
+  // Sections play in program mode or while some are marked; otherwise the free rhythm plays.
+  const playingIndex = pulse && (program.enabled || loop.length > 0) ? pulse.sectionIndex : -1
   const loopLabel = describeRuns(loop)
 
   const totalBars = sections.reduce((sum, s) => sum + sectionBars(s), 0)
@@ -252,25 +252,25 @@ export function ProgramPanel({
   }
 
   /**
-   * Clicking a section selects it (the quick controls then edit it); clicking the selected one selects none. While
-   * several are picked, a plain click selects that one alone.
+   * Clicking a section selects it: the quick controls edit it and, in program mode, playback starts there. Clicking
+   * the selected one selects none. The "play only" marks are not touched.
    */
   function toggleSelect(section: Section, index: number) {
-    const deselect = settings.selected?.section === section.id && loop.length === 0
+    const deselect = settings.selected?.section === section.id
     onChange((prev) => {
       const at = prev.sections.findIndex((s) => s.id === section.id)
       if (at < 0) return prev
-      if (loopRange(prev).length > 0) return selectSection(prev, at)
       return prev.selected?.section === section.id ? selectPart(prev, null) : selectSection(prev, at)
     })
-    setStatus(deselect ? 'No section selected: the controls edit the free rhythm.' : `Editing ${sectionLabel(section, index)}.`)
+    if (deselect) setStatus('No section selected: the controls edit the free rhythm.')
+    else setStatus(`${program.enabled && loop.length === 0 ? 'The program starts at' : 'Editing'} ${sectionLabel(section, index)}.`)
   }
 
   /** Announces what plays after the picks changed. */
   function announcePicks(next: Settings) {
     const picked = loopRange(next)
     const edited = findPart(next, next.selected)
-    if (picked.length > 0) setStatus(`Looping sections ${describeRuns(picked)}.`)
+    if (picked.length > 0) setStatus(`Playing only ${describeRuns(picked)}${next.program.loop ? ', looping' : ', once'}.`)
     else if (edited) setStatus(`Editing ${sectionLabel(edited.section, edited.sectionIndex)}.`)
     else setStatus('No section selected: the controls edit the free rhythm.')
   }
@@ -389,7 +389,7 @@ export function ProgramPanel({
         <>
           <span className="tabular">{summary}</span>
           {!program.enabled && <span> · off</span>}
-          {loop.length > 0 && <span className="program-panel__loop-note"> · looping {loopLabel}</span>}
+          {loop.length > 0 && <span className="program-panel__loop-note"> · only {loopLabel}</span>}
           {settings.practice.enabled && (
             <span
               className="program-panel__warn"
@@ -480,7 +480,7 @@ export function ProgramPanel({
                 title="Play every section again (Esc on a section)"
                 onClick={playAll}
               >
-                Loop {loopLabel}
+                Only {loopLabel}
               </Button>
             )}
             <Button
@@ -503,7 +503,7 @@ export function ProgramPanel({
 
           <ol
             className={['program-panel__matrix', sectionDrag.from !== null && 'is-sorting'].filter(Boolean).join(' ')}
-            aria-label="Sections (drag to reorder, Alt+arrow keys move the focused one; Ctrl+click, Shift+click or Shift+arrow keys pick several to loop, Ctrl+A picks all, Escape plays all again)"
+            aria-label="Sections (click to select, which is where the program starts; double-click or Shift+click plays only that one, Ctrl+click adds more; drag or Alt+arrow keys reorder; Shift+arrow keys pick a range, Ctrl+A picks all, Escape plays all again)"
             aria-multiselectable="true"
           >
             {sections.map((section, index) => {
@@ -537,10 +537,10 @@ export function ProgramPanel({
                     aria-current={isPlaying ? 'step' : undefined}
                     aria-label={`${index + 1}. ${label}: ${describeParts(section)}, ${plural(total, 'bar')}${
                       section.tempo !== null ? `, ${section.tempo} BPM` : ''
-                    }${isPicked ? ', in the loop' : ''}${isPlaying ? ', playing' : ''}`}
+                    }${isPicked ? ', played only' : ''}${isPlaying ? ', playing' : ''}`}
                     title={
-                      (isActive && loop.length === 0 ? 'Click to stop editing this section' : 'Click to edit, drag to reorder') +
-                      '. Ctrl+click or Shift+click: pick several to loop them'
+                      (isActive ? 'Click to deselect' : program.enabled ? 'Click to start the program here and edit' : 'Click to edit') +
+                      '. Double-click or Shift+click: play only this section. Ctrl+click: add or remove it. Drag to reorder'
                     }
                     onMouseDown={(e) => {
                       // Shift+click would otherwise select the text of the cells in between.
@@ -549,8 +549,9 @@ export function ProgramPanel({
                     onClick={(e) => {
                       if (sectionDrag.consumeClick()) return
                       if (e.ctrlKey || e.metaKey) changePicks((prev) => togglePick(prev, index))
-                      else if (e.shiftKey) changePicks((prev) => pickRange(prev, index))
-                      else toggleSelect(section, index)
+                      // The second click of a double-click (its first already toggled the selection) or Shift+click.
+                      else if (e.shiftKey || e.detail === 2) changePicks((prev) => pickOnly(prev, index))
+                      else if (e.detail < 2) toggleSelect(section, index)
                     }}
                     onKeyDown={(e) => {
                       const delta = moveKey(e)
