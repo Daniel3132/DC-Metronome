@@ -19,7 +19,7 @@ import {
   swingFits,
 } from './meter'
 import { createSection, defaultBeats, ownTempo } from './settings'
-import type { BeatUnit, Part, Section } from './types'
+import type { BeatUnit, Part, Section, SubdivisionId } from './types'
 
 /**
  * A short text language for writing a program quickly, in the spirit of Emmet abbreviations:
@@ -28,13 +28,17 @@ import type { BeatUnit, Part, Section } from './types'
  *   4/4x8@140                 8 bars of 4/4 with its own tempo (140 BPM)
  *   7/8(2+2+3)x4              accents grouped 2+2+3
  *   4/4(swing)x8              swing accents: the click on 2 and 4 only
+ *   4/4~8x8, 3/4~3            subdivisions: 8 bars of 4/4 in eighths, a bar of 3/4 in triplets
+ *   [2/4, 4/4~16]~8x3         a default subdivision for the parts of a group (here the 4/4 keeps its sixteenths)
  *   intro:4/4x4, verse:3/4x8  named sections
  *   [2/4, 4/4]x3              one section: a bar of 2/4 then a bar of 4/4, played 3 times
  *   riff:[7/8, 4/4x2]x4@150   a named group with its own tempo
  *
  * Items are separated by commas, semicolons or new lines; spaces are ignored. A section is
- * `[name:]beats/unit[(grouping)][xBars][@bpm]` or `[name:][parts][xRepeats][@bpm]`, where the parts inside the
- * brackets are `beats/unit[(grouping)][xBars]` and a grouping is `(3+2)`, or `(swing)` for an even meter over 2 or 4. Bars and repeats default to 1, `*` works like `x`, the unit is 2, 4,
+ * `[name:]beats/unit[(grouping)][~sub][xBars][@bpm]` or `[name:][parts][~sub][xRepeats][@bpm]`, where the parts
+ * inside the brackets are `beats/unit[(grouping)][~sub][xBars]`, a grouping is `(3+2)`, or `(swing)` for an even
+ * meter over 2 or 4, and `~sub` a subdivision (SUBDIVISION_TOKENS: ~8, ~3, ~16, ~5, ~6, ~swing, ~gallop, ~rgallop,
+ * ~dotted; ~4 for beats only). Modifiers after a meter or a group may come in any order. Bars and repeats default to 1, `*` works like `x`, the unit is 2, 4,
  * 8 or 16. A group nested inside a group is written out in place (`[[2/4]x2, 3/4]` has the parts 2/4, 2/4, 3/4).
  */
 
@@ -43,6 +47,8 @@ export interface ParsedPart {
   beatUnit: BeatUnit
   /** Accent grouping written in the text, SWING_KEY for swing accents, or null for the meter's usual feel. */
   grouping: number[] | typeof SWING_KEY | null
+  /** Subdivision written in the text (`~8`), or null for none (beats only). */
+  subdivision: SubdivisionId | null
   bars: number
 }
 
@@ -74,6 +80,35 @@ const copyPart = (part: ParsedPart): ParsedPart => ({
   grouping: Array.isArray(part.grouping) ? [...part.grouping] : part.grouping,
 })
 const SWING_RE = /swing/iy
+
+/** How the text writes each subdivision offered (SUBDIVISIONS) after "~". */
+export const SUBDIVISION_TOKENS: Readonly<Partial<Record<SubdivisionId, string>>> = {
+  quarter: '4',
+  eighths: '8',
+  triplets: '3',
+  sixteenths: '16',
+  quintuplets: '5',
+  sextuplets: '6',
+  swing: 'swing',
+  gallop: 'gallop',
+  'reverse-gallop': 'rgallop',
+  dotted: 'dotted',
+}
+
+/** What "~" accepts: the tokens above, the subdivision ids and "quarter". Lower case. */
+const SUBDIVISION_WORDS: ReadonlyMap<string, SubdivisionId> = new Map(
+  (Object.entries(SUBDIVISION_TOKENS) as [SubdivisionId, string][]).flatMap(([id, token]): [string, SubdivisionId][] => [
+    [token, id],
+    [id, id],
+  ]),
+)
+const SUBDIVISION_RE = /\d+|[a-z][a-z-]*?(?=$|[^a-z-]|x\s*\d)/iy
+const SUBDIVISION_HINT = '~8, ~3, ~16, ~5, ~6, ~swing, ~gallop, ~rgallop or ~dotted'
+
+/** Parts of a group with `subdivision` (the group's "~") where they set none themselves. */
+function withDefaultSubdivision(parts: ParsedPart[], subdivision: SubdivisionId | null): ParsedPart[] {
+  return subdivision === null ? parts : parts.map((p) => (p.subdivision === null ? { ...p, subdivision } : p))
+}
 
 class Parser {
   private pos = 0
@@ -132,6 +167,7 @@ class Parser {
       const parts = this.group()
       let repeats: number | null = null
       let tempo: number | null = null
+      let subdivision: SubdivisionId | null = null
       for (;;) {
         this.skipSpace()
         const ch = this.text[this.pos]
@@ -142,12 +178,14 @@ class Parser {
           }
         } else if (ch === '@' && tempo === null) {
           tempo = this.tempo()
+        } else if (ch === '~' && subdivision === null) {
+          subdivision = this.subdivision()
         } else {
           break
         }
       }
       if (parts.length === 0) this.fail('Empty group', open)
-      return { name, parts, repeats: repeats ?? 1, tempo }
+      return { name, parts: withDefaultSubdivision(parts, subdivision), repeats: repeats ?? 1, tempo }
     }
 
     let tempo: number | null = null
@@ -173,9 +211,19 @@ class Parser {
         const inner = this.pos
         const nested = this.group()
         if (nested.length === 0) this.fail('Empty group', inner)
-        const times = this.repeat() ?? 1
-        if (nested.length * times > MAX_SECTION_PARTS) this.fail(`A section has at most ${MAX_SECTION_PARTS} parts`, open)
-        push(Array.from({ length: times }, () => nested.map(copyPart)).flat())
+        let times: number | null = null
+        let subdivision: SubdivisionId | null = null
+        for (;;) {
+          this.skipSpace()
+          const ch = this.text[this.pos]
+          if (this.isRepeat(ch) && times === null) times = this.repeat()
+          else if (ch === '~' && subdivision === null) subdivision = this.subdivision()
+          else break
+        }
+        const count = times ?? 1
+        if (nested.length * count > MAX_SECTION_PARTS) this.fail(`A section has at most ${MAX_SECTION_PARTS} parts`, open)
+        const written = withDefaultSubdivision(nested, subdivision)
+        push(Array.from({ length: count }, () => written.map(copyPart)).flat())
         return
       }
       NAME_RE.lastIndex = this.pos
@@ -208,12 +256,15 @@ class Parser {
     if (!(BEAT_UNITS as readonly number[]).includes(unit)) this.fail('The beat unit must be 2, 4, 8 or 16', unitAt)
 
     let grouping: ParsedPart['grouping'] = null
+    let subdivision: SubdivisionId | null = null
     let bars: number | null = null
     for (;;) {
       this.skipSpace()
       const ch = this.text[this.pos]
       if (ch === '(' && grouping === null) {
         grouping = this.grouping(beatsPerBar, unit as BeatUnit)
+      } else if (ch === '~' && subdivision === null) {
+        subdivision = this.subdivision()
       } else if (this.isRepeat(ch) && bars === null) {
         bars = this.repeat()
         if (bars !== null && bars > MAX_SECTION_BARS) this.fail(`A section lasts at most ${MAX_SECTION_BARS} bars`)
@@ -222,7 +273,23 @@ class Parser {
       }
     }
 
-    return { beatsPerBar, beatUnit: unit as BeatUnit, grouping, bars: bars ?? 1 }
+    return { beatsPerBar, beatUnit: unit as BeatUnit, grouping, subdivision, bars: bars ?? 1 }
+  }
+
+  /** `~token`: a subdivision (SUBDIVISION_WORDS). */
+  private subdivision(): SubdivisionId {
+    const at = this.pos
+    this.pos++
+    this.skipSpace()
+    SUBDIVISION_RE.lastIndex = this.pos
+    const match = SUBDIVISION_RE.exec(this.text)
+    const id = match ? SUBDIVISION_WORDS.get(match[0].toLowerCase()) : undefined
+    if (!match || id === undefined) {
+      const found = match ? `"~${match[0]}"` : 'nothing'
+      this.fail(`Unknown subdivision: ${found} — use ${SUBDIVISION_HINT}`, at)
+    }
+    this.pos += match[0].length
+    return id
   }
 
   private tempo(): number {
@@ -333,6 +400,7 @@ export function toSections(parsed: readonly ParsedSection[], firstNumber = 1): S
             : part.grouping
               ? beatsFromGrouping(part.grouping)
               : defaultBeats(part.beatsPerBar, part.beatUnit),
+        subdivision: part.subdivision ?? 'quarter',
         bars: part.bars,
       })),
       repeats: p.repeats,
@@ -343,7 +411,14 @@ export function toSections(parsed: readonly ParsedSection[], firstNumber = 1): S
 
 const DEFAULT_NAME_RE = /^Section \d+$/
 
-function partToText(part: Part): string {
+/** `~8` for a subdivision, '' for beats only. */
+function subdivisionText(subdivision: SubdivisionId): string {
+  const token = SUBDIVISION_TOKENS[subdivision]
+  return subdivision === 'quarter' || token === undefined ? '' : `~${token}`
+}
+
+/** A part as text; `groupSubdivision` is written once after its group, so the part leaves it out. */
+function partToText(part: Part, groupSubdivision: SubdivisionId | null = null): string {
   // Plain accents read "(7)"; the meter's usual feel needs no grouping at all.
   const grouping = matchingAccentGrouping(part.beats)
   const usual = defaultGrouping(part.beatsPerBar, part.beatUnit) ?? [part.beatsPerBar]
@@ -352,14 +427,21 @@ function partToText(part: Part): string {
   return [
     `${part.beatsPerBar}/${part.beatUnit}`,
     swing ? `(${SWING_KEY})` : writeGrouping ? `(${groupingKey(grouping)})` : '',
+    part.subdivision === groupSubdivision ? '' : subdivisionText(part.subdivision),
     part.bars !== 1 ? `x${part.bars}` : '',
   ].join('')
 }
 
+/** The subdivision every part of a group shares, when it is not beats only (written once, `[2/4, 4/4]~8`). */
+function sharedSubdivision(parts: readonly Part[]): SubdivisionId | null {
+  const first = parts[0]?.subdivision
+  return first !== undefined && first !== 'quarter' && parts.every((p) => p.subdivision === first) ? first : null
+}
+
 /**
  * The program as text, to edit it in the quick entry. Keeps names that fit the syntax, signatures, accent groupings,
- * swing, bars, parts, repeats and tempos. Subdivisions and hand-edited accents have no syntax, so they are not kept. With
- * `mainBpm`, a section tempo equal to it is left out (like the "@" in the program cells).
+ * swing, subdivisions, bars, parts, repeats and tempos. Hand-edited accents have no syntax, so they are not kept.
+ * With `mainBpm`, a section tempo equal to it is left out (like the "@" in the program cells).
  */
 export function programToText(sections: readonly Section[], mainBpm: number | null = null): string {
   return sections
@@ -368,9 +450,11 @@ export function programToText(sections: readonly Section[], mainBpm: number | nu
       const keepName = name !== '' && !DEFAULT_NAME_RE.test(name) && /^[A-Za-z][\w-]*$/.test(name)
       const single = s.parts.length === 1 && s.repeats === 1
       const tempo = mainBpm === null ? s.tempo : ownTempo(s, mainBpm)
+      const shared = single ? null : sharedSubdivision(s.parts)
       return [
         keepName ? `${name}:` : '',
-        single ? partToText(s.parts[0]) : `[${s.parts.map(partToText).join(', ')}]`,
+        single ? partToText(s.parts[0]) : `[${s.parts.map((p) => partToText(p, shared)).join(', ')}]`,
+        shared !== null ? subdivisionText(shared) : '',
         !single && s.repeats !== 1 ? `x${s.repeats}` : '',
         tempo !== null ? `@${tempo}` : '',
       ].join('')

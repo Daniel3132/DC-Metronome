@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
+  getSubdivision,
   MAX_BPM,
   MAX_SECTION_BARS,
   MAX_SECTION_PARTS,
@@ -41,6 +42,7 @@ import {
   XIcon,
 } from '../icons/icons'
 import type { PanelProps } from '../panelTypes'
+import { RhythmNotation } from '../RhythmNotation/RhythmNotation'
 import { Button, Panel, Stepper, Toggle } from '../ui/ui'
 import { ImportPreview } from './ImportPreview'
 import { ProgramQuickEntry } from './ProgramQuickEntry'
@@ -519,6 +521,9 @@ export function ProgramPanel({
                 isPlaying && pulse && pulse.sectionBars !== null && !pulse.countIn ? pulse.sectionBar + 1 : null
               const shown = section.parts.slice(0, CELL_PARTS)
               const meters = shown.map(meterOf).join(' + ') + (section.parts.length > CELL_PARTS ? ' …' : '')
+              // Subdivisions other than beats only, once each (any part): a note glyph after the meter.
+              const subdivisions = [...new Set(section.parts.map((p) => p.subdivision))].filter((id) => id !== 'quarter')
+              const subdivisionNames = subdivisions.map((id) => getSubdivision(id).label.toLowerCase()).join(' and ')
               return (
                 <li
                   key={section.id}
@@ -539,8 +544,8 @@ export function ProgramPanel({
                     aria-pressed={isActive || isPicked}
                     aria-current={isPlaying ? 'step' : undefined}
                     aria-label={`${index + 1}. ${label}: ${describeParts(section)}, ${plural(total, 'bar')}${
-                      own !== null ? `, ${own} BPM` : ''
-                    }${isPicked ? ', played only' : ''}${isPlaying ? ', playing' : ''}`}
+                      subdivisionNames !== '' ? `, ${subdivisionNames}` : ''
+                    }${own !== null ? `, ${own} BPM` : ''}${isPicked ? ', played only' : ''}${isPlaying ? ', playing' : ''}`}
                     title={
                       (isActive ? 'Click to deselect' : program.enabled ? 'Click to start the program here and edit' : 'Click to edit') +
                       '. Double-click or Shift+click: play only this section. Ctrl+click: add or remove it. Drag to reorder'
@@ -590,12 +595,21 @@ export function ProgramPanel({
                       <span className="program-panel__cell-name">{label}</span>
                     </span>
                     {sections.length > 1 && <GripIcon size={14} className="program-panel__grip" />}
-                    <span className="program-panel__cell-line" aria-hidden="true">
+                    <span className="program-panel__cell-line program-panel__cell-line--meter" aria-hidden="true">
                       <span
                         className={`program-panel__cell-meter tabular${section.parts.length > 1 ? ' is-multi' : ''}`}
                       >
                         {meters}
                       </span>
+                      {subdivisions.length > 0 && (
+                        <span className="program-panel__cell-subs">
+                          {subdivisions.map((id) => (
+                            <span key={id} title={getSubdivision(id).label}>
+                              <RhythmNotation subdivision={id} height={16} />
+                            </span>
+                          ))}
+                        </span>
+                      )}
                     </span>
                     <span className="program-panel__cell-info tabular" aria-hidden="true">
                       {section.repeats > 1 && (

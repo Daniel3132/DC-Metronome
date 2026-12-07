@@ -19,10 +19,12 @@ A practice metronome for the browser. Its clicks are scheduled on the Web Audio 
   | `4/4x8@140` | 8 bars of 4/4 at its own tempo, 140 BPM |
   | `7/8(2+2+3)x4` | 7/8 with accents grouped 2+2+3 (`(7)` = accent on 1 only) |
   | `4/4(swing)x8` | 8 bars of 4/4 with swing accents: the click on 2 and 4 only |
+  | `4/4~8x8`, `3/4~3` | subdivisions: `~8` eighths, `~3` triplets, `~16`, `~5`, `~6`, `~swing`, `~gallop`, `~rgallop`, `~dotted` (cells show a note mark when it is not beats only) |
+  | `[2/4, 4/4~16]~8x3` | a group's `~` is the default for its parts |
   | `intro:4/4x4, verse:3/4x8` | named sections |
   | `[3/4x2, 4/4]x3` | a group repeated 3 times (groups can nest) |
 
-  Bars default to 1, `*` works like `x`, and commas, semicolons or new lines separate sections. Subdivisions and hand-edited accents have no syntax yet: new sections play beats only.
+  Bars default to 1, `*` works like `x`, and commas, semicolons or new lines separate sections. Without `~` a section plays beats only; hand-edited accents have no syntax yet.
 - **Rest bar (gap trainer)**: e.g. 2 bars played, 1 bar silent.
 - **Speed trainer**: raises or lowers the tempo by a step every N bars, from a start tempo to a target. At the target it holds, restarts, turns around (ping-pong) or stops. A ramp preview shows the whole path.
 - **Sounds**:

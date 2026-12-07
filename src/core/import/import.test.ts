@@ -198,7 +198,7 @@ describe('importSong', () => {
     const song = await importSong(new File([bytes], 'My Song.mid'))
     expect(song.name).toBe('My Song')
     expect(song.sections).toEqual([
-      { name: 'Verse', tempo: 90, repeats: 1, parts: [{ beatsPerBar: 3, beatUnit: 4, grouping: null, bars: 2 }] },
+      { name: 'Verse', tempo: 90, repeats: 1, parts: [{ beatsPerBar: 3, beatUnit: 4, grouping: null, subdivision: null, bars: 2 }] },
     ])
   })
 

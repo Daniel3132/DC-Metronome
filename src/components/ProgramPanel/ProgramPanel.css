@@ -136,6 +136,28 @@
   color: var(--text);
 }
 
+/* The meter, then a note glyph for each subdivision other than beats only (below it when they do not fit). */
+.program-panel__cell-line--meter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.program-panel__cell-subs {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-secondary);
+}
+
+.program-panel__cell-subs > span {
+  display: inline-flex;
+}
+
 .program-panel__cell-meter {
   font-size: var(--fs-2xl);
   font-weight: var(--fw-bold);

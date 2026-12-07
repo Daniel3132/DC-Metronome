@@ -125,7 +125,7 @@ export function barsToProgram(bars: readonly ImportedBar[], firstName = 'Intro')
         warnings.add(`Sections with more than ${MAX_SECTION_PARTS} signature changes were split.`)
         flush()
       }
-      parts.push({ ...bar, grouping: null, bars: 1 })
+      parts.push({ ...bar, grouping: null, subdivision: null, bars: 1 })
     }
     flush()
   }
