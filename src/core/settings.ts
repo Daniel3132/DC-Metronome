@@ -96,6 +96,14 @@ export function withBpm(prev: Settings, bpm: number): Settings {
   return next === prev.bpm && practice === prev.practice ? prev : { ...prev, bpm: next, practice }
 }
 
+/**
+ * The tempo a section shows as its own ("@140" in its cell and in the program text): its tempo when that differs from
+ * the main tempo; null when it follows the main tempo or equals it.
+ */
+export function ownTempo(section: Pick<Section, 'tempo'>, mainBpm: number): number | null {
+  return section.tempo !== null && section.tempo !== clampBpm(mainBpm) ? section.tempo : null
+}
+
 /** Round a tempo percentage to a multiple of TEMPO_PERCENT_STEP in MIN_TEMPO_PERCENT..MAX_TEMPO_PERCENT (NaN → 100). */
 export function clampTempoPercent(percent: number): number {
   if (Number.isNaN(percent)) return DEFAULT_TEMPO_PERCENT

@@ -104,7 +104,7 @@ export function ProgramQuickEntry({ settings, onChange, onStatus }: ProgramQuick
           size="sm"
           label="Write the current program as text"
           icon={<EditIcon size={16} />}
-          onClick={() => setText(programToText(settings.sections))}
+          onClick={() => setText(programToText(settings.sections, settings.bpm))}
         />
         <Button size="sm" variant="primary" type="submit" disabled={!parsed}>
           Replace

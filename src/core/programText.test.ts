@@ -111,4 +111,10 @@ describe('programToText', () => {
     const text = 'intro:4/4x4, 3/8x3@180, 7/8(2+2+3)x2, 6/8(6), 3/4, riff:[2/4, 4/4x2]x4@150, [5/8]x2, [3/4, 4/4]'
     expect(programToText(toSections(sections(text)))).toBe(text)
   })
+
+  it('leaves out a section tempo equal to the main tempo', () => {
+    const program = toSections(sections('verse:4/4x4@120, chorus:4/4x4@140, 3/4'))
+    expect(programToText(program, 120)).toBe('verse:4/4x4, chorus:4/4x4@140, 3/4')
+    expect(programToText(program, 140)).toBe('verse:4/4x4@120, chorus:4/4x4, 3/4')
+  })
 })

@@ -9,7 +9,7 @@ import {
   MIN_BPM,
 } from './constants'
 import { beatsFromGrouping, defaultGrouping, groupingKey, matchingAccentGrouping } from './meter'
-import { createSection, defaultBeats } from './settings'
+import { createSection, defaultBeats, ownTempo } from './settings'
 import type { BeatUnit, Part, Section } from './types'
 
 /**
@@ -326,19 +326,21 @@ function partToText(part: Part): string {
 
 /**
  * The program as text, to edit it in the quick entry. Keeps names that fit the syntax, signatures, accent groupings,
- * bars, parts, repeats and tempos. Subdivisions and hand-edited accents have no syntax, so they are not kept.
+ * bars, parts, repeats and tempos. Subdivisions and hand-edited accents have no syntax, so they are not kept. With
+ * `mainBpm`, a section tempo equal to it is left out (like the "@" in the program cells).
  */
-export function programToText(sections: readonly Section[]): string {
+export function programToText(sections: readonly Section[], mainBpm: number | null = null): string {
   return sections
     .map((s) => {
       const name = s.name.trim()
       const keepName = name !== '' && !DEFAULT_NAME_RE.test(name) && /^[A-Za-z][\w-]*$/.test(name)
       const single = s.parts.length === 1 && s.repeats === 1
+      const tempo = mainBpm === null ? s.tempo : ownTempo(s, mainBpm)
       return [
         keepName ? `${name}:` : '',
         single ? partToText(s.parts[0]) : `[${s.parts.map(partToText).join(', ')}]`,
         !single && s.repeats !== 1 ? `x${s.repeats}` : '',
-        s.tempo !== null ? `@${s.tempo}` : '',
+        tempo !== null ? `@${tempo}` : '',
       ].join('')
     })
     .join(', ')

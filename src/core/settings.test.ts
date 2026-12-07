@@ -26,6 +26,7 @@ import {
   effectiveBpm,
   findPart,
   makeId,
+  ownTempo,
   playbackSettings,
   sanitizeSettings,
   sectionBars,
@@ -132,6 +133,19 @@ describe('clampBpm', () => {
     [Number.NEGATIVE_INFINITY, MIN_BPM],
   ])('clampBpm(%s) = %s', (input, expected) => {
     expect(clampBpm(input)).toBe(expected)
+  })
+})
+
+describe('ownTempo', () => {
+  it('is the section tempo only when it differs from the main tempo', () => {
+    expect(ownTempo({ tempo: 140 }, 120)).toBe(140)
+    expect(ownTempo({ tempo: 120 }, 120)).toBeNull()
+    expect(ownTempo({ tempo: null }, 120)).toBeNull()
+  })
+
+  it('compares with the main tempo as it is played (rounded, in range)', () => {
+    expect(ownTempo({ tempo: 120 }, 120.4)).toBeNull()
+    expect(ownTempo({ tempo: MAX_BPM }, MAX_BPM + 50)).toBeNull()
   })
 })
 

@@ -18,6 +18,7 @@ import {
   findPart,
   loopRange,
   makeId,
+  ownTempo,
   pickAll,
   pickOnly,
   pickRange,
@@ -512,6 +513,8 @@ export function ProgramPanel({
               const isPicked = loop.includes(index)
               const isPlaying = index === playingIndex
               const total = sectionBars(section)
+              // Only a tempo that differs from the main one is worth a mark.
+              const own = ownTempo(section, settings.bpm)
               const bar =
                 isPlaying && pulse && pulse.sectionBars !== null && !pulse.countIn ? pulse.sectionBar + 1 : null
               const shown = section.parts.slice(0, CELL_PARTS)
@@ -536,7 +539,7 @@ export function ProgramPanel({
                     aria-pressed={isActive || isPicked}
                     aria-current={isPlaying ? 'step' : undefined}
                     aria-label={`${index + 1}. ${label}: ${describeParts(section)}, ${plural(total, 'bar')}${
-                      section.tempo !== null ? `, ${section.tempo} BPM` : ''
+                      own !== null ? `, ${own} BPM` : ''
                     }${isPicked ? ', played only' : ''}${isPlaying ? ', playing' : ''}`}
                     title={
                       (isActive ? 'Click to deselect' : program.enabled ? 'Click to start the program here and edit' : 'Click to edit') +
@@ -599,7 +602,7 @@ export function ProgramPanel({
                         <span className="program-panel__repeat tabular">×{section.repeats}</span>
                       )}
                       {isPlaying && pulse?.countIn ? 'count-in' : bar !== null ? `bar ${bar}/${total}` : plural(total, 'bar')}
-                      {section.tempo !== null && ` @${section.tempo}`}
+                      {own !== null && ` @${own}`}
                     </span>
                     <span className="program-panel__cell-beats" aria-hidden="true">
                       {shown.map((part, p) => (
@@ -701,19 +704,16 @@ export function ProgramPanel({
                 </span>
                 <span
                   className="program-panel__tempo"
-                  title={shown.tempo !== null ? undefined : `Uses the main tempo (${settings.bpm} BPM)`}
+                  title={
+                    shown.tempo === null
+                      ? `Follows the main tempo (${clampBpm(settings.bpm)} BPM) until you change it`
+                      : 'Tempo of this section'
+                  }
                 >
-                  <Toggle
-                    size="sm"
-                    label="Tempo"
-                    checked={shown.tempo !== null}
-                    onChange={(on) =>
-                      onChange((prev) =>
-                        updateSection(prev, shown.id, (s) => ({ ...s, tempo: on ? clampBpm(prev.bpm) : null })),
-                      )
-                    }
-                  />
-                  {/* Always there (greyed out with the main tempo when off), so switching it on moves nothing. */}
+                  <span className="program-panel__field-label" aria-hidden="true">
+                    Tempo
+                  </span>
+                  {/* Starts at the main tempo; any change gives the section its own tempo. */}
                   <Stepper
                     hideLabel
                     size="sm"
@@ -722,7 +722,6 @@ export function ProgramPanel({
                     value={shown.tempo ?? clampBpm(settings.bpm)}
                     min={MIN_BPM}
                     max={MAX_BPM}
-                    disabled={shown.tempo === null}
                     onChange={(tempo) => onChange((prev) => updateSection(prev, shown.id, (s) => ({ ...s, tempo })))}
                   />
                 </span>
