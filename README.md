@@ -72,8 +72,10 @@ The browser uses the public publishable key; never set a secret or legacy servic
 | `[` / `]` | Previous / next section |
 | `1` – `5` | Open a settings tab (`1` = Quick) |
 | `Esc` | Back to the Quick tab |
+| `Ctrl` + `Z` | Undo (`⌘` + `Z` on a Mac) |
+| `Ctrl` + `Shift` + `Z` or `Ctrl` + `Y` | Redo |
 
-Shortcuts are ignored while you type in a text field or a select, and while Alt or Meta is held (Ctrl only works with the tempo arrows). Sliders, radio groups and tabs keep their own arrow keys. The **Shortcuts** button in the header lists them all.
+Undo covers every change you make (up to 100 steps; a slider drag or a held button is one step), but not selecting sections, marking them "play only" or what a room applies. Shortcuts are ignored while you type in a text field or a select (Ctrl+Z there undoes your typing), and while Alt or Meta is held (Ctrl only works with the tempo arrows and undo/redo). Sliders, radio groups and tabs keep their own arrow keys. The **Shortcuts** button in the header lists them all.
 
 ## Running it
 

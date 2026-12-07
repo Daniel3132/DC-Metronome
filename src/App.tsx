@@ -34,6 +34,7 @@ import { presetChanged } from './state/presetSummary'
 import { lockRoomFields, useRoom } from './state/room'
 import { presetActions, UNDO_MS, usePresets } from './state/usePresets'
 import { useSettings, type SettingsUpdater } from './state/useSettings'
+import { useSettingsHistory } from './state/useSettingsHistory'
 import './App.css'
 
 type TabId = 'quick' | 'voice' | 'sound' | 'mixer' | 'presets'
@@ -144,11 +145,13 @@ export default function App() {
     guestRef.current = isGuest
     settingsRef.current = settings
   }, [isGuest, settings])
-  const update = useCallback<SettingsUpdater>((fn) => {
+  const guardedUpdate = useCallback<SettingsUpdater>((fn) => {
     if (!guestRef.current) return setSettings(fn)
     if (lockRoomFields(settingsRef.current, fn(settingsRef.current)).locked) showNotice('The host controls the tempo and rhythm.')
     setSettings((prev) => lockRoomFields(prev, fn(prev)).settings)
   }, [setSettings, showNotice])
+  // Every user edit is an undo step (Ctrl+Z); what a room applies is not.
+  const { update, undo, redo } = useSettingsHistory(settings, guardedUpdate)
   const [tab, setTab] = useState<TabId>(MAIN_TAB)
   const { activeName, activePreset, deleted } = usePresets()
   // The setup no longer matches the active preset: its name gets a "*", so you know saving to it is worth it.
@@ -261,6 +264,8 @@ export default function App() {
   }, [presetSaved])
 
   useKeyboardShortcuts({
+    undo: () => showNotice(undo() ? 'Undone' : 'Nothing to undo'),
+    redo: () => showNotice(redo() ? 'Redone' : 'Nothing to redo'),
     togglePlay: () => void togglePlayback(),
     tap: () => tapTempo.current?.tap(),
     nudgeBpm: (delta) =>

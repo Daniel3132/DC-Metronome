@@ -30,7 +30,8 @@ export function ShortcutsHelp() {
         </div>
         <dl className="shortcuts-help__list">
           {SHORTCUTS.map((shortcut) => (
-            <div key={shortcut.description} className="shortcuts-help__row">
+            // Keyed by the keys: alternatives (Ctrl+Shift+Z, Ctrl+Y) share a description.
+            <div key={shortcut.keys.join('+')} className="shortcuts-help__row">
               <dt className="shortcuts-help__keys">
                 {shortcut.keys.map((key, i) => (
                   <span key={key}>
