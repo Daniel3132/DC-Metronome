@@ -104,6 +104,36 @@ export function ownTempo(section: Pick<Section, 'tempo'>, mainBpm: number): numb
   return section.tempo !== null && section.tempo !== clampBpm(mainBpm) ? section.tempo : null
 }
 
+/** The tempo the big readout edits: section `sectionId`'s own tempo when it has one, else the main tempo. */
+export function shownTempo(settings: Settings, sectionId: string | null): number {
+  const section = sectionId === null ? undefined : settings.sections.find((s) => s.id === sectionId)
+  return section?.tempo ?? settings.bpm
+}
+
+/**
+ * Set the tempo the big readout shows: section `sectionId`'s tempo when it has its own (it is the one playing), else
+ * the main tempo (see withBpm). Clamped to MIN_BPM..MAX_BPM.
+ */
+export function withShownTempo(prev: Settings, sectionId: string | null, bpm: number): Settings {
+  const section = sectionId === null ? undefined : prev.sections.find((s) => s.id === sectionId)
+  if (!section || section.tempo === null) return withBpm(prev, bpm)
+  const tempo = clampBpm(bpm)
+  if (tempo === section.tempo) return prev
+  return { ...prev, sections: prev.sections.map((s) => (s.id === section.id ? { ...s, tempo } : s)) }
+}
+
+/**
+ * The section tempo Start plays first, before the percentage: in program mode the tempo of the first "play only"
+ * section, else of the selected section, else of the first one; null when that section follows the main tempo or
+ * the program is off (marked sections then play at the main tempo too).
+ */
+export function startSectionTempo(settings: Settings): number | null {
+  if (!settings.program.enabled) return null
+  const picks = loopRange(settings)
+  const index = picks.length > 0 ? picks[0] : (findPart(settings, settings.selected)?.sectionIndex ?? 0)
+  return settings.sections[index]?.tempo ?? null
+}
+
 /** Round a tempo percentage to a multiple of TEMPO_PERCENT_STEP in MIN_TEMPO_PERCENT..MAX_TEMPO_PERCENT (NaN → 100). */
 export function clampTempoPercent(percent: number): number {
   if (Number.isNaN(percent)) return DEFAULT_TEMPO_PERCENT

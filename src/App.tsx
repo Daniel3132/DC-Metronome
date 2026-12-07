@@ -16,7 +16,17 @@ import { RoomMenu } from './components/RoomMenu/RoomMenu'
 import { CheckIcon, FlashIcon, MetronomeIcon, SaveIcon, XIcon } from './components/icons/icons'
 import { Button, IconButton, Toggle } from './components/ui/ui'
 import type { PanelProps } from './components/panelTypes'
-import { clampTempoPercent, findPart, practiceAt, selectPart, selectSection, stagePart, stageRef, withBpm } from './core/settings'
+import {
+  clampTempoPercent,
+  findPart,
+  practiceAt,
+  selectPart,
+  selectSection,
+  shownTempo,
+  stagePart,
+  stageRef,
+  withShownTempo,
+} from './core/settings'
 import type { PartRef, Rhythm, Settings } from './core/types'
 import { useKeyboardShortcuts } from './state/useKeyboardShortcuts'
 import { useMetronome } from './state/useMetronome'
@@ -231,8 +241,14 @@ export default function App() {
   const playingBpm = pulse !== null ? Math.round(pulse.bpm * 10) / 10 : null
   const playingBaseBpm = pulse !== null ? pulse.baseBpm : null
   const playingSectionName = settings.program.enabled && playingSection ? playingSection.name : null
+  // A program section playing at its own tempo: the big readout, tap tempo and the tempo shortcuts show and edit that
+  // tempo. Not with the speed trainer (its tempo wins) nor with the program off (picked sections play the main tempo).
+  const tempoSectionId =
+    settings.program.enabled && !settings.practice.enabled && playingSection && playingSection.tempo !== null
+      ? playingSection.id
+      : null
 
-  const setBpm = (bpm: number) => update((prev) => withBpm(prev, bpm))
+  const setBpm = (bpm: number) => update((prev) => withShownTempo(prev, tempoSectionId, bpm))
 
   function saveActivePreset() {
     if (presetActions.saveActive(settings)) setPresetSaved(true)
@@ -247,7 +263,8 @@ export default function App() {
   useKeyboardShortcuts({
     togglePlay: () => void togglePlayback(),
     tap: () => tapTempo.current?.tap(),
-    nudgeBpm: (delta) => update((prev) => withBpm(prev, prev.bpm + delta)),
+    nudgeBpm: (delta) =>
+      update((prev) => withShownTempo(prev, tempoSectionId, shownTempo(prev, tempoSectionId) + delta)),
     nudgeTempoPercent: (delta) =>
       update((prev) => ({ ...prev, tempoPercent: clampTempoPercent(prev.tempoPercent + delta) })),
     toggleMute: () => update((prev) => ({ ...prev, mixer: { ...prev.mixer, muted: !prev.mixer.muted } })),
@@ -377,6 +394,7 @@ export default function App() {
             onChange={update}
             playingBpm={playingBpm}
             playingBaseBpm={playingBaseBpm}
+            tempoSectionId={tempoSectionId}
           />
           <Transport
             status={playback.status}

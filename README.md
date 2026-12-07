@@ -4,7 +4,7 @@ A practice metronome for the browser. Its clicks are scheduled on the Web Audio 
 
 ## Features
 
-- **Tempo** from 60 to 300 BPM: type it, drag the slider, use the ±1 and ±5 buttons (they repeat while held), or use the arrow keys. The Italian tempo marking (Adagio, Allegro …) is shown above the number.
+- **Tempo** from 60 to 300 BPM: type it, drag the slider, use the ±1 and ±5 buttons (they repeat while held), or use the arrow keys. The Italian tempo marking (Adagio, Allegro …) is shown above the number. While a program section with its own tempo plays, the number shows that tempo (a badge names the section) and all of these, tap tempo included, change that section's tempo.
 - **Tap tempo**: the Tap button or the `T` key. A long pause starts a new measurement.
 - **Speed percentage** (50–120 %): practise at a fraction of the set tempo without losing it. It does not apply to the speed trainer, which always plays its own tempos.
 - **Time signatures**: 1–16 beats over 2, 4, 8 or 16, with grouping chips for odd meters (2+2+3 …). The tempo always counts quarter notes, so 3/8 plays twice as fast as 3/4 at the same BPM (and 2/2 half as fast as 2/4).

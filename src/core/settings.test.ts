@@ -32,10 +32,13 @@ import {
   sectionBars,
   selectPart,
   selectSection,
+  shownTempo,
+  startSectionTempo,
   toCurrent,
   updateEditedPart,
   updatePart,
   withDefaultProgram,
+  withShownTempo,
   clearPicks,
   loopRange,
   pickAll,
@@ -146,6 +149,54 @@ describe('ownTempo', () => {
   it('compares with the main tempo as it is played (rounded, in range)', () => {
     expect(ownTempo({ tempo: 120 }, 120.4)).toBeNull()
     expect(ownTempo({ tempo: MAX_BPM }, MAX_BPM + 50)).toBeNull()
+  })
+})
+
+describe('shown tempo (the big readout)', () => {
+  /** Main tempo 120; "Verse" has its own 140, "Chorus" follows the main tempo. */
+  function program(): Settings {
+    const verse = createSection({ name: 'Verse', tempo: 140 })
+    const chorus = createSection({ name: 'Chorus', tempo: null })
+    return { ...createDefaultSettings(), bpm: 120, sections: [verse, chorus], selected: null, loopSections: [] }
+  }
+
+  it('shows the section tempo when the section has its own, else the main tempo', () => {
+    const settings = program()
+    const [verse, chorus] = settings.sections
+    expect(shownTempo(settings, verse.id)).toBe(140)
+    expect(shownTempo(settings, chorus.id)).toBe(120)
+    expect(shownTempo(settings, null)).toBe(120)
+    expect(shownTempo(settings, 'gone')).toBe(120)
+  })
+
+  it('edits only that section tempo, clamped, and leaves the main tempo alone', () => {
+    const settings = program()
+    const verse = settings.sections[0]
+    const next = withShownTempo(settings, verse.id, 150)
+    expect(next.sections[0].tempo).toBe(150)
+    expect(next.sections[1]).toBe(settings.sections[1])
+    expect(next.bpm).toBe(120)
+    expect(withShownTempo(settings, verse.id, MAX_BPM + 100).sections[0].tempo).toBe(MAX_BPM)
+    expect(withShownTempo(settings, verse.id, 140)).toBe(settings)
+  })
+
+  it('edits the main tempo for a section that follows it, for none and for a missing one', () => {
+    const settings = program()
+    const chorus = settings.sections[1]
+    for (const id of [chorus.id, null, 'gone']) {
+      const next = withShownTempo(settings, id, 100)
+      expect(next.bpm).toBe(100)
+      expect(next.sections).toBe(settings.sections)
+    }
+  })
+
+  it('previews the tempo Start plays first: first pick, else the selected section, else the first', () => {
+    const settings = { ...program(), program: { ...program().program, enabled: true } }
+    expect(startSectionTempo(settings)).toBe(140)
+    expect(startSectionTempo(selectSection(settings, 1))).toBeNull()
+    expect(startSectionTempo(pickOnly(selectSection(settings, 1), 0))).toBe(140)
+    expect(startSectionTempo(pickOnly(settings, 1))).toBeNull()
+    expect(startSectionTempo({ ...settings, program: { ...settings.program, enabled: false } })).toBeNull()
   })
 })
 
