@@ -20,6 +20,7 @@ import { clampTempoPercent, findPart, practiceAt, selectPart, selectSection, sta
 import type { PartRef, Rhythm, Settings } from './core/types'
 import { useKeyboardShortcuts } from './state/useKeyboardShortcuts'
 import { useMetronome } from './state/useMetronome'
+import { presetChanged } from './state/presetSummary'
 import { lockRoomFields, useRoom } from './state/room'
 import { presetActions, UNDO_MS, usePresets } from './state/usePresets'
 import { useSettings, type SettingsUpdater } from './state/useSettings'
@@ -139,7 +140,9 @@ export default function App() {
     setSettings((prev) => lockRoomFields(prev, fn(prev)).settings)
   }, [setSettings, showNotice])
   const [tab, setTab] = useState<TabId>(MAIN_TAB)
-  const { activeName, deleted } = usePresets()
+  const { activeName, activePreset, deleted } = usePresets()
+  // The setup no longer matches the active preset: its name gets a "*", so you know saving to it is worth it.
+  const presetDirty = activePreset !== null && presetChanged(settings, activePreset.settings)
   // Briefly true after the header save button overwrote the active preset (its icon turns into a check).
   const [presetSaved, setPresetSaved] = useState(false)
   const tapTempo = useRef<TapTempoHandle>(null)
@@ -429,17 +432,31 @@ export default function App() {
                 <button
                   type="button"
                   className="app__active-preset"
-                  title={`Active preset: ${activeName}. Open the presets`}
+                  title={`Active preset: ${activeName}${presetDirty ? ' (unsaved changes)' : ''}. Open the presets`}
                   onClick={() => setTab('presets')}
                 >
                   <span className="app__active-preset-label">Preset</span>
                   <span className="app__active-preset-name">{activeName}</span>
+                  {presetDirty && (
+                    <>
+                      <span className="app__active-preset-dirty" aria-hidden="true">
+                        *
+                      </span>
+                      <span className="sr-only">, unsaved changes</span>
+                    </>
+                  )}
                 </button>
                 <IconButton
                   size="sm"
                   variant="ghost"
                   className={`app__preset-save${presetSaved ? ' is-saved' : ''}`}
-                  label={presetSaved ? `Saved to ${activeName}` : `Save the current setup to ${activeName}`}
+                  label={
+                    presetSaved
+                      ? `Saved to ${activeName}`
+                      : presetDirty
+                        ? `Save changes to ${activeName}`
+                        : `Save the current setup to ${activeName}`
+                  }
                   icon={presetSaved ? <CheckIcon size={16} /> : <SaveIcon size={16} />}
                   onClick={saveActivePreset}
                 />

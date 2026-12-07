@@ -1,4 +1,5 @@
 import { editedPart, sanitizeSettings } from '../core/settings'
+import { stableJson } from '../core/stableJson'
 import type { Settings } from '../core/types'
 
 function plural(count: number, word: string): string {
@@ -34,4 +35,18 @@ export function suggestedName(s: Settings): string {
 export function applyPreset(prev: Settings, preset: Settings): Settings {
   // Volumes belong to the room and the headphones, not to the exercise.
   return { ...sanitizeSettings(preset), mixer: prev.mixer }
+}
+
+/** Settings in the form presets are compared in (see presetChanged). */
+function comparable(s: Settings): string {
+  return stableJson({ ...s, mixer: undefined, selected: undefined, loopSections: undefined })
+}
+
+/**
+ * Whether the settings differ from a saved preset in anything loading it would bring back, i.e. whether saving to it
+ * would change it. The volumes are never loaded, and the selected or picked sections are where you look in the
+ * program, not changes to it.
+ */
+export function presetChanged(settings: Settings, preset: Settings): boolean {
+  return comparable(settings) !== comparable(sanitizeSettings(preset))
 }

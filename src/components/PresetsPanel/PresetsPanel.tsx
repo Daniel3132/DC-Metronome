@@ -9,7 +9,7 @@ import {
   type MouseEvent,
 } from 'react'
 import { makeId, sanitizeSettings } from '../../core/settings'
-import { applyPreset, describeSettings, suggestedName } from '../../state/presetSummary'
+import { applyPreset, describeSettings, presetChanged, suggestedName } from '../../state/presetSummary'
 import { clearStoredData, type Preset } from '../../state/storage'
 import { presetActions, usePresets } from '../../state/usePresets'
 import { CheckIcon, DownloadIcon, EditIcon, GripIcon, SaveIcon, TrashIcon, UploadIcon, XIcon } from '../icons/icons'
@@ -69,7 +69,9 @@ function swallowDropClick(drag: Reorder) {
 
 export function PresetsPanel({ settings, onChange }: PanelProps) {
   const uid = useId()
-  const { presets, active } = usePresets()
+  const { presets, active, activePreset } = usePresets()
+  // The setup no longer matches the active preset: its badge reads "Active *".
+  const dirty = activePreset !== null && presetChanged(settings, activePreset.settings)
   const savedDrag = useReorder(presets.length, presetActions.move, 'y')
   const [name, setName] = useState('')
   const [renaming, setRenaming] = useState<Renaming | null>(null)
@@ -328,7 +330,14 @@ export function PresetsPanel({ settings, onChange }: PanelProps) {
                           {preset.name}
                           {isActive && (
                             <Badge tone="accent" className="presets-panel__active">
-                              Active
+                              {dirty ? (
+                                <span title="Unsaved changes: Save writes them into this preset">
+                                  Active <span aria-hidden="true">*</span>
+                                  <span className="sr-only">, unsaved changes</span>
+                                </span>
+                              ) : (
+                                'Active'
+                              )}
                             </Badge>
                           )}
                         </span>

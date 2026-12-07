@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { makeId, withDefaultProgram } from '../../core/settings'
-import { applyPreset, describeSettings, suggestedName } from '../../state/presetSummary'
+import { applyPreset, describeSettings, presetChanged, suggestedName } from '../../state/presetSummary'
 import type { Preset } from '../../state/storage'
 import { presetActions, usePresets } from '../../state/usePresets'
 import { useReorder, type Reorder } from '../ProgramPanel/useReorder'
@@ -52,7 +52,9 @@ export function QuickPresets({
   collapseButton,
 }: QuickPresetsProps) {
   const uid = useId()
-  const { presets, active, activeName } = usePresets()
+  const { presets, active, activeName, activePreset } = usePresets()
+  // The setup no longer matches the loaded preset: its card gets a "*" (Save writes the changes into it).
+  const dirty = activePreset !== null && presetChanged(settings, activePreset.settings)
   const [name, setName] = useState('')
   const [status, setStatus] = useState('')
   const savedDrag = useReorder(presets.length, presetActions.move)
@@ -128,7 +130,17 @@ export function QuickPresets({
           onClick={() => load(preset)}
           onKeyDown={onKeyDown}
         >
-          <span className="quick-presets__name">{preset.name}</span>
+          <span className="quick-presets__name">
+            <span className="quick-presets__name-text">{preset.name}</span>
+            {loaded && dirty && (
+              <>
+                <span className="quick-presets__dirty" aria-hidden="true">
+                  *
+                </span>
+                <span className="sr-only">, unsaved changes</span>
+              </>
+            )}
+          </span>
           <span className="quick-presets__meta tabular">{description}</span>
           {canDrag && <GripIcon size={12} className="quick-presets__grip" />}
         </button>
@@ -170,7 +182,9 @@ export function QuickPresets({
         title={
           activeName === null
             ? 'Load a preset first: Save writes your changes into the active preset'
-            : `Save your changes to "${activeName}"`
+            : dirty
+              ? `Save your changes to "${activeName}"`
+              : `"${activeName}" has no unsaved changes`
         }
         onClick={saveChanges}
       >

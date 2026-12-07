@@ -10,6 +10,8 @@ export interface PresetsState {
   active: string | null
   /** Its name, for display. */
   activeName: string | null
+  /** The active preset itself (to tell whether the settings still match it); null when none is active. */
+  activePreset: Preset | null
   /** The preset deleted last, while it can still be undone (UNDO_MS); null otherwise. */
   deleted: DeletedPreset | null
 }
@@ -34,7 +36,7 @@ const listeners = new Set<() => void>()
 
 function build(presets: Preset[], active: string | null, deleted: DeletedPreset | null = null): PresetsState {
   const found = active === null ? undefined : presets.find((p) => p.id === active)
-  return { presets, active: found ? active : null, activeName: found?.name ?? null, deleted }
+  return { presets, active: found ? active : null, activeName: found?.name ?? null, activePreset: found ?? null, deleted }
 }
 
 let undoTimer: ReturnType<typeof setTimeout> | null = null

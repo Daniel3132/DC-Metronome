@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MAX_BPM, MAX_SECTIONS, MAX_TEMPO_PERCENT, MIN_BPM, MIN_TEMPO_PERCENT } from '../core/constants'
 import { effectiveBpm } from '../core/settings'
+import { stableJson } from '../core/stableJson'
 import type { BeatLevel, BeatUnit, Part, PartRef, ProgramSettings, Rhythm, Section, Settings, SubdivisionId } from '../core/types'
 import type { SettingsUpdater } from './useSettings'
 
@@ -167,16 +168,8 @@ export function parseMessage(data: unknown): RoomMessage | null {
   return message
 }
 
-/** JSON with every object's keys sorted: the relay re-sorts keys, so only this form can be compared. */
-export function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined)
-    entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(',')}}`
-  }
-  return JSON.stringify(value) ?? 'null'
-}
+// The relay re-sorts keys, so room states are only compared in this form.
+export { stableJson }
 
 /**
  * Whether a received room state replaces ours. Only the host writes room state, so a state counts only when its
