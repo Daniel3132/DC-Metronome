@@ -1,4 +1,4 @@
-import { createSection, editedPart, sanitizeSettings } from '../core/settings'
+import { editedPart, sanitizeSettings } from '../core/settings'
 import type { Settings } from '../core/types'
 
 function plural(count: number, word: string): string {
@@ -28,15 +28,10 @@ export function suggestedName(s: Settings): string {
 
 /**
  * Settings after loading a saved preset: everything from the preset but the volumes. The program is bound to the
- * preset: its sections replace the current ones, and a preset saved without program mode leaves a single section
- * with the preset's rhythm (signature, accents, subdivision).
+ * preset: its sections, selection and "play only" picks come back exactly as saved, whether program mode was on or
+ * off when it was saved.
  */
 export function applyPreset(prev: Settings, preset: Settings): Settings {
-  const loaded = sanitizeSettings(preset)
   // Volumes belong to the room and the headphones, not to the exercise.
-  const next = { ...loaded, mixer: prev.mixer }
-  if (loaded.program.enabled) return next
-  const { beatsPerBar, beatUnit, beats, subdivision } = loaded.current
-  const section = createSection({ name: 'Section 1', beatsPerBar, beatUnit, beats: [...beats], subdivision })
-  return { ...next, sections: [section], selected: null, loopSections: [] }
+  return { ...sanitizeSettings(preset), mixer: prev.mixer }
 }
