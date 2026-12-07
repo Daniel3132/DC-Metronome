@@ -69,6 +69,9 @@ describe('parseProgram', () => {
     expect(error('4/4x0').error).toContain('at least once')
     expect(error('4/4@20').error).toContain('Tempo')
     expect(error('7/8(3+3)').error).toContain('add up to 7')
+    expect(error('3/4(swing)')).toMatchObject({ error: expect.stringContaining('even number of beats'), at: 3 })
+    expect(error('6/8(swing)').error).toContain('over 2 or 4')
+    expect(error('4/4(swing+2)').error).toContain('")"')
     expect(error('4/4 3/4').error).toContain('","')
     expect(error('[4/4').error).toContain(']')
     expect(error('[]').error).toContain('Empty')
@@ -92,6 +95,13 @@ describe('toSections', () => {
     expect(new Set([a.id, b.id, c.id]).size).toBe(3)
   })
 
+  it('builds swing accents (the click on 2 and 4 only) from (swing), in any case and spacing', () => {
+    const [plain, swing, spaced] = toSections(sections('4/4, 4/4(swing)x8, [2/4( Swing )]x2'))
+    expect(plain.parts[0].beats).toEqual(['accent', 'normal', 'normal', 'normal'])
+    expect(swing.parts[0]).toMatchObject({ beats: ['mute', 'accent', 'mute', 'accent'], bars: 8 })
+    expect(spaced.parts[0].beats).toEqual(['mute', 'accent'])
+  })
+
   it('keeps the parts and repeats of a group', () => {
     const [mixed] = toSections(sections('[2/4, 4/4x2]x3'), 5)
     expect(mixed).toMatchObject({
@@ -108,7 +118,8 @@ describe('toSections', () => {
 
 describe('programToText', () => {
   it('round-trips through the parser', () => {
-    const text = 'intro:4/4x4, 3/8x3@180, 7/8(2+2+3)x2, 6/8(6), 3/4, riff:[2/4, 4/4x2]x4@150, [5/8]x2, [3/4, 4/4]'
+    const text =
+      'intro:4/4x4, 3/8x3@180, 7/8(2+2+3)x2, 6/8(6), 3/4, riff:[2/4, 4/4x2]x4@150, [5/8]x2, [3/4, 4/4], 4/4(swing)x8, [2/4(swing), 6/4(swing)]'
     expect(programToText(toSections(sections(text)))).toBe(text)
   })
 

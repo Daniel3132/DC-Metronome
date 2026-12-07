@@ -9,7 +9,7 @@ A practice metronome for the browser. Its clicks are scheduled on the Web Audio 
 - **Speed percentage** (50–120 %): practise at a fraction of the set tempo without losing it. It does not apply to the speed trainer, which always plays its own tempos.
 - **Time signatures**: 1–16 beats over 2, 4, 8 or 16, with grouping chips for odd meters (2+2+3 …). The tempo always counts quarter notes, so 3/8 plays twice as fast as 3/4 at the same BPM (and 2/2 half as fast as 2/4).
 - **Subdivisions**: eighths, triplets, sixteenths, quintuplets, sextuplets, swing, gallop, reverse gallop and dotted.
-- **Accents and silent beats**: one-tap accent patterns (Plain = accent on 1 only, or groupings like 3+3, 2+2+3), and a beat pad click cycles it through accent, sub-accent, normal and mute. The sub-accent (beat 4 of 6/8 as 3+3) has its own sound and mixer fader.
+- **Accents and silent beats**: one-tap accent patterns (Plain = accent on 1 only, groupings like 3+3, 2+2+3, and Swing = the click on 2 and 4 only, for even meters over 2 or 4), and a beat pad click cycles it through accent, sub-accent, normal and mute. The sub-accent (beat 4 of 6/8 as 3+3) has its own sound and mixer fader.
 - **Program mode**: a matrix of sections (time signature and bars at a glance), each with its own bars and tempo (a section starts at the main tempo; its cell shows `@140` only when its tempo differs from the main one). Signature, accents and subdivision come from the quick controls: picking a section loads its rhythm there, and **Save section** writes your changes back, so editing never changes a section by accident. Outside program mode the rhythm in the quick controls plays. Clicking a section selects it: the controls edit it and, in program mode, the program starts there. While playing, the beat pads and the signature, accent and subdivision controls always show and edit what is playing, so a change is heard and seen at once. **Double-click** or **Shift+click** a section to play only that one (marked in the secondary colour, the one the controls edit with an accent ring); **Ctrl+click** adds or removes more, **Esc** plays every section again. The program, or the marked sections, play once or loop with the **Loop** switch, and **templates** save and load whole programs (sections and loop).
 - **Program as text**: type a whole program in one line, Emmet style, and press Enter (**Replace**) or **Append**. A live preview shows the result or what is wrong. The pencil button writes the current program as text so you can edit it.
 
@@ -18,6 +18,7 @@ A practice metronome for the browser. Its clicks are scheduled on the Web Audio 
   | `3/8x3, 4/4x2` | 3 bars of 3/8, then 2 bars of 4/4 |
   | `4/4x8@140` | 8 bars of 4/4 at its own tempo, 140 BPM |
   | `7/8(2+2+3)x4` | 7/8 with accents grouped 2+2+3 (`(7)` = accent on 1 only) |
+  | `4/4(swing)x8` | 8 bars of 4/4 with swing accents: the click on 2 and 4 only |
   | `intro:4/4x4, verse:3/4x8` | named sections |
   | `[3/4x2, 4/4]x3` | a group repeated 3 times (groups can nest) |
 

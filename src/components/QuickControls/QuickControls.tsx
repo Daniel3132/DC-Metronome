@@ -1,13 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { getSubdivision, MAX_BPM, MAX_CUE_EVERY_BARS, MAX_PRACTICE_EVERY_BARS, MAX_PRACTICE_STEP, MIN_BPM } from '../../core/constants'
-import {
-  accentGroupings,
-  beatsFromGrouping,
-  COMMON_SIGNATURES,
-  groupingKey,
-  matchingAccentGrouping,
-  QUICK_SIGNATURES,
-} from '../../core/meter'
+import { accentPatterns, COMMON_SIGNATURES, matchingAccentPattern, QUICK_SIGNATURES } from '../../core/meter'
 import { defaultBeats, practiceAt, practiceWithStart, stagePart, stageRef, updatePart, withBpm } from '../../core/settings'
 import type { BeatUnit, CueSettings, GapSettings, Part, PracticeSettings, PulseEvent, Settings, SubdivisionId } from '../../core/types'
 import { readItem, writeItem } from '../../state/uiPrefs'
@@ -154,19 +147,20 @@ export function QuickControls({ settings, onChange, getLevel, active, pulse, row
     updateSection((s) => ({ ...s, beatsPerBar: count, beatUnit: unit, beats: defaultBeats(count, unit) }))
   }
 
-  // Accents: plain (accent on 1 only) or a grouping, as chips. Accents edited on the beat pads match no chip, so
-  // none is lit.
-  const matching = matchingAccentGrouping(section.beats)
-  const accentValue = matching ? groupingKey(matching) : ''
-  const accentChips: SegmentedOption<string>[] = accentGroupings(section.beatsPerBar).map((g) => ({
-    value: groupingKey(g),
-    label: g.length === 1 ? 'Plain' : groupingKey(g),
-    title: g.length === 1 ? `Plain: accent on 1 only` : `Accents grouped ${groupingKey(g)}`,
+  // Accents: plain (accent on 1 only), a grouping or swing (2 and 4 only), as chips. Accents edited on the beat pads
+  // match no chip, so none is lit.
+  const matching = matchingAccentPattern(section.beats, section.beatUnit)
+  const accentValue = matching?.key ?? ''
+  const accentChips: SegmentedOption<string>[] = accentPatterns(section.beatsPerBar, section.beatUnit).map((p) => ({
+    value: p.key,
+    label: p.label,
+    title: p.title,
   }))
-  const setGrouping = (key: string) => {
-    const groups = key.split('+').map(Number)
-    updateSection((s) => ({ ...s, beats: beatsFromGrouping(groups) }))
-  }
+  const setAccentPattern = (key: string) =>
+    updateSection((s) => {
+      const pattern = accentPatterns(s.beatsPerBar, s.beatUnit).find((p) => p.key === key)
+      return pattern ? { ...s, beats: pattern.beats } : s
+    })
 
   const setSubdivision = (subdivision: SubdivisionId) => updateSection((s) => ({ ...s, subdivision }))
 
@@ -231,11 +225,7 @@ export function QuickControls({ settings, onChange, getLevel, active, pulse, row
     )
   }
 
-  const accentSummary = matching
-    ? matching.length === 1
-      ? 'Plain accents'
-      : `Accents ${groupingKey(matching)}`
-    : 'Custom accents'
+  const accentSummary = matching?.summary ?? 'Custom accents'
   const rhythmSummary = [
     signature,
     getSubdivision(section.subdivision).label,
@@ -338,7 +328,7 @@ export function QuickControls({ settings, onChange, getLevel, active, pulse, row
               wrap
               value={accentValue}
               options={accentChips}
-              onChange={setGrouping}
+              onChange={setAccentPattern}
             />
           </Cell>
 

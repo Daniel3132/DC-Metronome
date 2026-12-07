@@ -8,7 +8,16 @@ import {
   MAX_SECTIONS,
   MIN_BPM,
 } from './constants'
-import { beatsFromGrouping, defaultGrouping, groupingKey, matchingAccentGrouping } from './meter'
+import {
+  beatsFromGrouping,
+  defaultGrouping,
+  groupingKey,
+  matchingAccentGrouping,
+  matchingAccentPattern,
+  SWING_KEY,
+  swingBeats,
+  swingFits,
+} from './meter'
 import { createSection, defaultBeats, ownTempo } from './settings'
 import type { BeatUnit, Part, Section } from './types'
 
@@ -18,21 +27,22 @@ import type { BeatUnit, Part, Section } from './types'
  *   3/8x3, 4/4x2              3 bars of 3/8, then 2 bars of 4/4 (two sections)
  *   4/4x8@140                 8 bars of 4/4 with its own tempo (140 BPM)
  *   7/8(2+2+3)x4              accents grouped 2+2+3
+ *   4/4(swing)x8              swing accents: the click on 2 and 4 only
  *   intro:4/4x4, verse:3/4x8  named sections
  *   [2/4, 4/4]x3              one section: a bar of 2/4 then a bar of 4/4, played 3 times
  *   riff:[7/8, 4/4x2]x4@150   a named group with its own tempo
  *
  * Items are separated by commas, semicolons or new lines; spaces are ignored. A section is
  * `[name:]beats/unit[(grouping)][xBars][@bpm]` or `[name:][parts][xRepeats][@bpm]`, where the parts inside the
- * brackets are `beats/unit[(grouping)][xBars]`. Bars and repeats default to 1, `*` works like `x`, the unit is 2, 4,
+ * brackets are `beats/unit[(grouping)][xBars]` and a grouping is `(3+2)`, or `(swing)` for an even meter over 2 or 4. Bars and repeats default to 1, `*` works like `x`, the unit is 2, 4,
  * 8 or 16. A group nested inside a group is written out in place (`[[2/4]x2, 3/4]` has the parts 2/4, 2/4, 3/4).
  */
 
 export interface ParsedPart {
   beatsPerBar: number
   beatUnit: BeatUnit
-  /** Accent grouping written in the text, or null for the meter's usual feel. */
-  grouping: number[] | null
+  /** Accent grouping written in the text, SWING_KEY for swing accents, or null for the meter's usual feel. */
+  grouping: number[] | typeof SWING_KEY | null
   bars: number
 }
 
@@ -59,7 +69,11 @@ class ParseError extends Error {
 const NAME_RE = /[A-Za-z][\w-]*/y
 const INT_RE = /\d+/y
 
-const copyPart = (part: ParsedPart): ParsedPart => ({ ...part, grouping: part.grouping && [...part.grouping] })
+const copyPart = (part: ParsedPart): ParsedPart => ({
+  ...part,
+  grouping: Array.isArray(part.grouping) ? [...part.grouping] : part.grouping,
+})
+const SWING_RE = /swing/iy
 
 class Parser {
   private pos = 0
@@ -193,13 +207,13 @@ class Parser {
     const unit = this.int('the beat unit (2, 4, 8 or 16)')
     if (!(BEAT_UNITS as readonly number[]).includes(unit)) this.fail('The beat unit must be 2, 4, 8 or 16', unitAt)
 
-    let grouping: number[] | null = null
+    let grouping: ParsedPart['grouping'] = null
     let bars: number | null = null
     for (;;) {
       this.skipSpace()
       const ch = this.text[this.pos]
       if (ch === '(' && grouping === null) {
-        grouping = this.grouping(beatsPerBar)
+        grouping = this.grouping(beatsPerBar, unit as BeatUnit)
       } else if (this.isRepeat(ch) && bars === null) {
         bars = this.repeat()
         if (bars !== null && bars > MAX_SECTION_BARS) this.fail(`A section lasts at most ${MAX_SECTION_BARS} bars`)
@@ -220,13 +234,25 @@ class Parser {
     return tempo
   }
 
-  private grouping(beatsPerBar: number): number[] {
+  private grouping(beatsPerBar: number, unit: BeatUnit): ParsedPart['grouping'] {
     const open = this.pos
     this.pos++
+    this.skipSpace()
+    SWING_RE.lastIndex = this.pos
+    if (SWING_RE.test(this.text)) {
+      this.pos = SWING_RE.lastIndex
+      this.skipSpace()
+      if (this.text[this.pos] !== ')') this.fail('Expected ")" after swing')
+      this.pos++
+      if (!swingFits(beatsPerBar, unit)) {
+        this.fail(`Swing needs an even number of beats over 2 or 4, e.g. 4/4(swing), not ${beatsPerBar}/${unit}`, open)
+      }
+      return SWING_KEY
+    }
     const groups: number[] = []
     for (;;) {
       this.skipSpace()
-      groups.push(this.int('a group size, e.g. (2+2+3)'))
+      groups.push(this.int('a group size, e.g. (2+2+3), or (swing)'))
       this.skipSpace()
       if (this.text[this.pos] === '+') {
         this.pos++
@@ -301,7 +327,12 @@ export function toSections(parsed: readonly ParsedSection[], firstNumber = 1): S
       parts: p.parts.map((part) => ({
         beatsPerBar: part.beatsPerBar,
         beatUnit: part.beatUnit,
-        beats: part.grouping ? beatsFromGrouping(part.grouping) : defaultBeats(part.beatsPerBar, part.beatUnit),
+        beats:
+          part.grouping === SWING_KEY
+            ? swingBeats(part.beatsPerBar)
+            : part.grouping
+              ? beatsFromGrouping(part.grouping)
+              : defaultBeats(part.beatsPerBar, part.beatUnit),
         bars: part.bars,
       })),
       repeats: p.repeats,
@@ -317,16 +348,17 @@ function partToText(part: Part): string {
   const grouping = matchingAccentGrouping(part.beats)
   const usual = defaultGrouping(part.beatsPerBar, part.beatUnit) ?? [part.beatsPerBar]
   const writeGrouping = grouping !== null && groupingKey(usual) !== groupingKey(grouping)
+  const swing = matchingAccentPattern(part.beats, part.beatUnit)?.key === SWING_KEY
   return [
     `${part.beatsPerBar}/${part.beatUnit}`,
-    writeGrouping ? `(${groupingKey(grouping)})` : '',
+    swing ? `(${SWING_KEY})` : writeGrouping ? `(${groupingKey(grouping)})` : '',
     part.bars !== 1 ? `x${part.bars}` : '',
   ].join('')
 }
 
 /**
  * The program as text, to edit it in the quick entry. Keeps names that fit the syntax, signatures, accent groupings,
- * bars, parts, repeats and tempos. Subdivisions and hand-edited accents have no syntax, so they are not kept. With
+ * swing, bars, parts, repeats and tempos. Subdivisions and hand-edited accents have no syntax, so they are not kept. With
  * `mainBpm`, a section tempo equal to it is left out (like the "@" in the program cells).
  */
 export function programToText(sections: readonly Section[], mainBpm: number | null = null): string {

@@ -15,7 +15,7 @@ interface ProgramQuickEntryProps {
 
 const EXAMPLE = '3/8x3, 4/4x2@140, riff:[2/4, 4/4]x4'
 const SYNTAX_HELP =
-  'beats/unit, then xBars, @tempo, (grouping) — e.g. 4/4x8@140, 7/8(2+2+3)x2. ' +
+  'beats/unit, then xBars, @tempo, (grouping) — e.g. 4/4x8@140, 7/8(2+2+3)x2, 4/4(swing) for clicks on 2 and 4. ' +
   'Name a section with name: (verse:3/4x8). [2/4, 4/4]x4 is one section mixing meters, played 4 times. ' +
   'Separate sections with commas.'
 
