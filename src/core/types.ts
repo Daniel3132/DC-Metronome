@@ -243,13 +243,14 @@ export interface Settings {
   /** The program, in play order; may be empty (then the free rhythm plays even in program mode). */
   sections: Section[]
   /**
-   * The section part the quick controls and beat pads edit, or null for none (they edit `current`). Outside program
-   * mode the selected section loops; with nothing selected `current` plays.
+   * The section part the quick controls and beat pads edit, or null for none (they edit `current`). In program mode
+   * playback starts at its section; outside program mode it only chooses what the controls edit (`current` plays).
    */
   selected: PartRef | null
   /**
-   * Ids of the sections picked together (Ctrl/Shift+click), in program order, the selected one among them. With two
-   * or more, only those sections play, looping. Empty otherwise (one section is just `selected`).
+   * Ids of the sections marked "play only" (double-click or Shift+click one, Ctrl+click to add more), in program order,
+   * the selected one among them. While one or more are marked only those play, from the first; the Loop switch decides
+   * whether they repeat. Empty when none is marked.
    */
   loopSections: string[]
   /** The free rhythm, id CURRENT_PART_ID: edited and played while no section is selected. */

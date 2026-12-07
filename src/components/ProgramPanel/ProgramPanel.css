@@ -60,7 +60,7 @@
 }
 
 @media (hover: hover) {
-  .program-panel__cell:hover:not(:disabled, .is-active) {
+  .program-panel__cell:hover:not(:disabled, .is-active, .is-picked) {
     border-color: var(--text-muted);
   }
 }
@@ -70,10 +70,15 @@
   border-color: var(--accent-border);
 }
 
-/* Picked to loop with others (Ctrl/Shift+click): the secondary color; the edited one keeps the accent. */
-.program-panel__cell.is-picked:not(.is-active) {
+/* Marked "play only" (double-click, Shift/Ctrl+click): the secondary color, for one section as for several. */
+.program-panel__cell.is-picked {
   background: color-mix(in srgb, var(--secondary) 10%, transparent);
   border-color: color-mix(in srgb, var(--secondary) 55%, transparent);
+}
+
+/* The marked section the controls edit keeps an inner accent ring. */
+.program-panel__cell.is-picked.is-active {
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .program-panel__cell.is-picked .program-panel__index {
@@ -92,6 +97,10 @@
 .program-panel__cell.is-playing {
   border-color: var(--accent);
   box-shadow: var(--shadow-glow);
+}
+
+.program-panel__cell.is-picked.is-active.is-playing {
+  box-shadow: inset 0 0 0 1px var(--accent), var(--shadow-glow);
 }
 
 .program-panel__cell-head {
