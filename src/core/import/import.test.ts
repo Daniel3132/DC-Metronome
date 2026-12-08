@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_SECTION_PARTS } from '../constants'
 import { playOrder, scoreBars, type ScoreBar } from './guitarPro'
-import { baseName, importSong } from './importSong'
+import { baseName, contentId, importSong, songFormat } from './importSong'
 import { MidiError, readMidiBars } from './midi'
 import { barsToProgram, fitSignature, type ImportedBar } from './toProgram'
 
@@ -185,6 +185,56 @@ describe('scoreBars', () => {
   })
 })
 
+describe('barsToProgram score ranges', () => {
+  it('gives every section its bars in the play order', () => {
+    const { sections } = barsToProgram(
+      [bar(4, 4, 120, 'Intro'), bar(4, 4), bar(4, 4, 120, 'Verse'), bar(7, 8), bar(4, 4), bar(4, 4, 150), bar(4, 4, 150)],
+      'Intro',
+      'song',
+    )
+    expect(sections.map((s) => [s.name, s.scoreRange])).toEqual([
+      ['Intro', { score: 'song', start: 0, bars: 2 }],
+      ['Verse', { score: 'song', start: 2, bars: 3 }],
+      ['Verse (2)', { score: 'song', start: 5, bars: 2 }],
+    ])
+  })
+
+  it('keeps the ranges right when a section with too many signature changes is split', () => {
+    const bars = Array.from({ length: MAX_SECTION_PARTS + 2 }, (_, i) => bar(i % 2 === 0 ? 2 : 3, 4, 100, i === 0 ? 'Riff' : null))
+    const { sections } = barsToProgram(bars, 'Intro', 'song')
+    expect(sections.map((s) => s.scoreRange)).toEqual([
+      { score: 'song', start: 0, bars: MAX_SECTION_PARTS },
+      { score: 'song', start: MAX_SECTION_PARTS, bars: 2 },
+    ])
+  })
+
+  it('leaves sections without a range when no score id is given', () => {
+    const { sections } = barsToProgram([bar(4, 4, 120, 'A')])
+    expect('scoreRange' in sections[0]).toBe(false)
+  })
+})
+
+describe('songFormat', () => {
+  const bytes = (text: string) => new TextEncoder().encode(text)
+  it('tells MIDI by its header, MusicXML by its extension or its XML text, anything else is Guitar Pro', () => {
+    expect(songFormat('a.bin', bytes('MThd....'))).toBe('midi')
+    expect(songFormat('a.mxl', bytes('PK..'))).toBe('musicxml')
+    expect(songFormat('a.musicxml', bytes('<?xml'))).toBe('musicxml')
+    expect(songFormat('a', bytes('﻿<score-partwise'))).toBe('musicxml')
+    expect(songFormat('a.gp', bytes('PK..'))).toBe('guitarpro')
+    expect(songFormat('a.gp5', bytes('FICHIER'))).toBe('guitarpro')
+  })
+})
+
+describe('contentId', () => {
+  it('is 32 hex digits, the same for the same bytes', async () => {
+    const a = await contentId(new Uint8Array([1, 2, 3]))
+    expect(a).toMatch(/^[0-9a-f]{32}$/)
+    expect(await contentId(new Uint8Array([1, 2, 3]))).toBe(a)
+    expect(await contentId(new Uint8Array([1, 2, 4]))).not.toBe(a)
+  })
+})
+
 describe('baseName', () => {
   it('drops the extension', () => {
     expect(baseName('My Song.final.gp5')).toBe('My Song.final')
@@ -197,8 +247,16 @@ describe('importSong', () => {
     const bytes = midi(PPQ, [timeSig(0, 3, 2), tempo(0, 90), marker(0, 'Verse'), end(PPQ * 6)])
     const song = await importSong(new File([bytes], 'My Song.mid'))
     expect(song.name).toBe('My Song')
+    expect(song.source).toMatchObject({ fileName: 'My Song.mid', format: 'midi', id: await contentId(bytes) })
+    expect(song.source.bytes).toEqual(bytes)
     expect(song.sections).toEqual([
-      { name: 'Verse', tempo: 90, repeats: 1, parts: [{ beatsPerBar: 3, beatUnit: 4, grouping: null, subdivision: null, bars: 2 }] },
+      {
+        name: 'Verse',
+        tempo: 90,
+        repeats: 1,
+        parts: [{ beatsPerBar: 3, beatUnit: 4, grouping: null, subdivision: null, bars: 2 }],
+        scoreRange: { score: song.source.id, start: 0, bars: 2 },
+      },
     ])
   })
 

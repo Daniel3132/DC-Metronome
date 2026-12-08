@@ -83,7 +83,7 @@ export function scoreBars(score: ScoreLike): ImportedBar[] {
   })
 }
 
-/** Read a Guitar Pro file (.gp3/.gp4/.gp5/.gpx/.gp) with alphaTab, loaded on demand. Throws when it cannot. */
+/** Read a Guitar Pro (.gp3–.gp5, .gpx, .gp) or MusicXML file with alphaTab, loaded on demand. Throws when it cannot. */
 export async function readGuitarProBars(bytes: Uint8Array): Promise<{ bars: ImportedBar[]; title: string }> {
   const alphaTab = await import('@coderline/alphatab/core')
   const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, new alphaTab.Settings())

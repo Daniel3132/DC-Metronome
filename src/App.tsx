@@ -32,7 +32,8 @@ import { useKeyboardShortcuts } from './state/useKeyboardShortcuts'
 import { useMetronome } from './state/useMetronome'
 import { presetChanged } from './state/presetSummary'
 import { lockRoomFields, useRoom } from './state/room'
-import { presetActions, UNDO_MS, usePresets } from './state/usePresets'
+import { getPresetsState, presetActions, UNDO_MS, usePresets } from './state/usePresets'
+import { deleteUnusedScores } from './score/scoreFiles'
 import { useSettings, type SettingsUpdater } from './state/useSettings'
 import { useSettingsHistory } from './state/useSettingsHistory'
 import './App.css'
@@ -145,6 +146,10 @@ export default function App() {
     guestRef.current = isGuest
     settingsRef.current = settings
   }, [isGuest, settings])
+  // Once per start: delete stored song files that neither the settings nor a preset refer to any more.
+  useEffect(() => {
+    void deleteUnusedScores(settingsRef.current, getPresetsState().presets)
+  }, [])
   const guardedUpdate = useCallback<SettingsUpdater>((fn) => {
     if (!guestRef.current) return setSettings(fn)
     if (lockRoomFields(settingsRef.current, fn(settingsRef.current)).locked) showNotice('The host controls the tempo and rhythm.')

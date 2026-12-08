@@ -97,6 +97,31 @@ export interface Section {
   repeats: number
   /** Tempo for this section in program mode; null means "use the global tempo". */
   tempo: number | null
+  /** Where one pass of this section sits in the score it was imported from (absent when it was not imported). */
+  scoreRange?: ScoreRange
+}
+
+/** Formats a song can be imported from. */
+export type ScoreFormat = 'guitarpro' | 'musicxml' | 'midi'
+
+/** The song file the program was imported from; its bytes are stored under `id` (see score/scoreFiles.ts). */
+export interface ScoreLink {
+  /** Content id: the first 32 hex digits of the file's SHA-256, so importing the same file again finds it. */
+  id: string
+  /** Name of the song (the suggested preset name). */
+  name: string
+  fileName: string
+  format: ScoreFormat
+}
+
+/** One pass of a section in an imported score: bars `start` … `start + bars - 1` of the score's play order. */
+export interface ScoreRange {
+  /** ScoreLink.id of that score. */
+  score: string
+  /** First bar, counted in the score's play order (repeats written out), from 0. */
+  start: number
+  /** Bars of one pass of the section in the score. */
+  bars: number
 }
 
 /** Points at one part of one section (by ids, so reordering never changes what it points at). */
@@ -266,6 +291,8 @@ export interface Settings {
   voice: VoiceSettings
   mixer: MixerSettings
   visual: VisualSettings
+  /** The song file the program was imported from, shown in the Score tab; null when none. Not shared in a room. */
+  score: ScoreLink | null
 }
 
 /**

@@ -34,7 +34,8 @@ import {
 import { importSong, SONG_FILE_ACCEPT, type ImportedSong } from '../../core/import/importSong'
 import { toSections, type ParsedSection } from '../../core/programText'
 import { presetActions } from '../../state/usePresets'
-import type { Part, Section, Settings } from '../../core/types'
+import { saveScore } from '../../score/scoreFiles'
+import type { Part, ScoreLink, Section, Settings } from '../../core/types'
 import {
   CheckIcon,
   GripIcon,
@@ -360,12 +361,29 @@ export function ProgramPanel({
     }
   }
 
-  /** The reviewed sections become the program of a new preset (named after the file), which is loaded. */
+  /**
+   * The reviewed sections become the program of a new preset (named after the file), which is loaded. The file is
+   * kept for the Score tab (linked even if storing it fails: the tab then asks for it again).
+   */
   function acceptImport(name: string, parsed: ParsedSection[]) {
     const sections = toSections(parsed)
     const tempo = sections[0]?.tempo
     const base = tempo != null ? withBpm(settings, tempo) : settings
-    const next: Settings = { ...base, sections, selected: null, loopSections: [], program: { ...base.program, enabled: true } }
+    const source = imported?.source
+    const score: ScoreLink | null = source
+      ? { id: source.id, name, fileName: source.fileName, format: source.format }
+      : null
+    if (score && source) {
+      saveScore(score, source.bytes).catch((error: unknown) => console.warn('Could not store the song file', error))
+    }
+    const next: Settings = {
+      ...base,
+      sections,
+      selected: null,
+      loopSections: [],
+      program: { ...base.program, enabled: true },
+      score,
+    }
     onChange(() => next)
     presetActions.add({ id: makeId(), name, settings: next, createdAt: Date.now() })
     setImported(null)

@@ -35,6 +35,9 @@ import type {
   ProgramSettings,
   PulseEvent,
   Rhythm,
+  ScoreFormat,
+  ScoreLink,
+  ScoreRange,
   Section,
   Settings,
   SoundId,
@@ -48,6 +51,11 @@ export const CURRENT_PART_ID = 'current'
 export const DEFAULT_TEMPO_PERCENT = 100
 
 const PRACTICE_AT_TARGET: readonly PracticeAtTarget[] = ['hold', 'restart', 'reverse', 'stop']
+const SCORE_FORMATS: readonly ScoreFormat[] = ['guitarpro', 'musicxml', 'midi']
+/** Longest score id kept (content ids are 32 hex digits). */
+const MAX_SCORE_ID_LENGTH = 64
+/** Highest bar index of a score range: the import reads at most this many bars in play order. */
+export const MAX_SCORE_BAR = 20000
 const SUBDIVISION_IDS: readonly SubdivisionId[] = SUBDIVISIONS.map((s) => s.id)
 const VOICE_PACK_IDS: readonly VoicePackId[] = VOICE_PACKS.map((p) => p.id)
 const BUILT_IN_SOUND_IDS: readonly SoundId[] = BUILT_IN_SOUNDS.map((s) => s.id)
@@ -293,6 +301,7 @@ export function createDefaultSettings(): Settings {
     voice: { enabled: false, pack: 'en-male', subdivisions: false, clicks: true, announceSections: false },
     mixer: { ...DEFAULT_MIXER },
     visual: { flash: false },
+    score: null,
   }
 }
 
@@ -361,12 +370,40 @@ function sanitizeSection(raw: Fields, usedIds: Set<string>): Section {
     rawParts.length > 0
       ? rawParts.map((part) => sanitizePart(part, usedIds, 1))
       : [sanitizePart({ ...raw, id: undefined }, usedIds, 4)]
+  const scoreRange = sanitizeScoreRange(raw.scoreRange)
   return {
     id,
     name: typeof raw.name === 'string' ? raw.name : 'Section',
     parts,
     repeats: intIn(raw.repeats, 1, 1, MAX_SECTION_REPEATS),
     tempo: isNumber(raw.tempo) ? clampBpm(raw.tempo) : null,
+    ...(scoreRange && { scoreRange }),
+  }
+}
+
+function scoreId(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' && value.length <= MAX_SCORE_ID_LENGTH ? value : null
+}
+
+/** A section's place in a score, or null when it has none or it is unusable. */
+function sanitizeScoreRange(raw: unknown): ScoreRange | null {
+  if (!isFields(raw)) return null
+  const score = scoreId(raw.score)
+  if (score === null || !isNumber(raw.start) || !isNumber(raw.bars)) return null
+  return { score, start: intIn(raw.start, 0, 0, MAX_SCORE_BAR), bars: intIn(raw.bars, 1, 1, MAX_SCORE_BAR) }
+}
+
+/** The linked score file, or null when there is none or it is unusable. */
+function sanitizeScoreLink(raw: unknown): ScoreLink | null {
+  if (!isFields(raw)) return null
+  const id = scoreId(raw.id)
+  if (id === null) return null
+  const text = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : '')
+  return {
+    id,
+    name: text(raw.name, 200),
+    fileName: text(raw.fileName, 260),
+    format: oneOf(raw.format, SCORE_FORMATS, 'guitarpro'),
   }
 }
 
@@ -472,6 +509,7 @@ function sanitize(raw: unknown): Settings {
     },
     mixer: sanitizeMixer(fields(r.mixer), d.mixer),
     visual: { flash: bool(visual.flash, d.visual.flash) },
+    score: sanitizeScoreLink(r.score),
   }
 }
 

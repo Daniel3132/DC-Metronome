@@ -97,6 +97,11 @@ describe('validCore', () => {
     expect(validCore({ ...core, rhythm: { ...core.rhythm, subdivision: 'bogus' } })).toBe(false)
     expect(validCore(null)).toBe(false)
   })
+
+  it('accepts sections that carry their place in an imported score', () => {
+    const sections = [{ ...createSection(), scoreRange: { score: 'song', start: 3, bars: 2 } }]
+    expect(validCore({ ...core, sections })).toBe(true)
+  })
 })
 
 describe('parseMessage', () => {

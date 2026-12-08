@@ -60,6 +60,8 @@ function cleanName(name: string): string {
 interface Run {
   name: string
   tempo: number
+  /** Index of the run's first bar in `bars` (the score's play order). */
+  start: number
   bars: { beatsPerBar: number; beatUnit: BeatUnit }[]
 }
 
@@ -69,9 +71,10 @@ interface Run {
  * - inside a section, consecutive bars in the same signature become one part;
  * - sections with more than MAX_SECTION_PARTS parts or MAX_SECTION_BARS bars in a part are split into continuations;
  * - tempos are rounded and clamped to MIN_BPM..MAX_BPM; at most MAX_SECTIONS sections are kept.
- * Bars before the first marker form a section named `firstName`.
+ * Bars before the first marker form a section named `firstName`. With `scoreId`, every section gets its scoreRange:
+ * its bars in `bars`, which are the score's play order.
  */
-export function barsToProgram(bars: readonly ImportedBar[], firstName = 'Intro'): ImportResult {
+export function barsToProgram(bars: readonly ImportedBar[], firstName = 'Intro', scoreId: string | null = null): ImportResult {
   const warnings = new Set<string>()
   if (bars.length === 0) return { sections: [], warnings: ['The file has no bars.'] }
 
@@ -97,9 +100,9 @@ export function barsToProgram(bars: readonly ImportedBar[], firstName = 'Intro')
     if (index === 0 || marker !== '') {
       baseName = marker || baseName
       continuations.delete(baseName)
-      runs.push({ name: baseName, tempo, bars: [signature] })
+      runs.push({ name: baseName, tempo, start: index, bars: [signature] })
     } else if (current && current.tempo !== tempo) {
-      runs.push({ name: continuationName(baseName), tempo, bars: [signature] })
+      runs.push({ name: continuationName(baseName), tempo, start: index, bars: [signature] })
     } else {
       current?.bars.push(signature)
     }
@@ -109,9 +112,14 @@ export function barsToProgram(bars: readonly ImportedBar[], firstName = 'Intro')
   for (const run of runs) {
     let parts: ParsedPart[] = []
     let name = run.name
+    // First bar of the section being built, in play order.
+    let start = run.start
     const flush = () => {
       if (parts.length === 0) return
-      sections.push({ name, parts, repeats: 1, tempo: run.tempo })
+      const count = parts.reduce((sum, part) => sum + part.bars, 0)
+      const scoreRange = scoreId !== null ? { scoreRange: { score: scoreId, start, bars: count } } : {}
+      sections.push({ name, parts, repeats: 1, tempo: run.tempo, ...scoreRange })
+      start += count
       parts = []
       name = continuationName(run.name)
     }

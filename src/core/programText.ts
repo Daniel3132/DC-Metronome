@@ -19,7 +19,7 @@ import {
   swingFits,
 } from './meter'
 import { createSection, defaultBeats, ownTempo } from './settings'
-import type { BeatUnit, Part, Section, SubdivisionId } from './types'
+import type { BeatUnit, Part, ScoreRange, Section, SubdivisionId } from './types'
 
 /**
  * A short text language for writing a program quickly, in the spirit of Emmet abbreviations:
@@ -57,6 +57,8 @@ export interface ParsedSection {
   parts: ParsedPart[]
   repeats: number
   tempo: number | null
+  /** Where the section comes from in an imported score (never from text). */
+  scoreRange?: ScoreRange
 }
 
 export type ParseResult =
@@ -386,10 +388,13 @@ export function parseProgram(text: string): ParseResult {
   }
 }
 
-/** Real sections from parsed ones; unnamed ones are called "Section N" after their place in the program. */
+/**
+ * Real sections from parsed ones; unnamed ones are called "Section N" after their place in the program. An imported
+ * section keeps its place in the score (scoreRange).
+ */
 export function toSections(parsed: readonly ParsedSection[], firstNumber = 1): Section[] {
-  return parsed.map((p, i) =>
-    createSection({
+  return parsed.map((p, i) => {
+    const section = createSection({
       name: p.name || `Section ${firstNumber + i}`,
       parts: p.parts.map((part) => ({
         beatsPerBar: part.beatsPerBar,
@@ -405,8 +410,9 @@ export function toSections(parsed: readonly ParsedSection[], firstNumber = 1): S
       })),
       repeats: p.repeats,
       tempo: p.tempo,
-    }),
-  )
+    })
+    return p.scoreRange ? { ...section, scoreRange: { ...p.scoreRange } } : section
+  })
 }
 
 const DEFAULT_NAME_RE = /^Section \d+$/

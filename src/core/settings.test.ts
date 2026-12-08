@@ -422,6 +422,7 @@ describe('createDefaultSettings', () => {
       voice: { enabled: false, pack: 'en-male', subdivisions: false, clicks: true, announceSections: false },
       mixer: { master: 0.8, accent: 1, medium: 0.8, beat: 0.85, sub: 0.6, cue: 1, voice: 1, muted: false },
       visual: { flash: false },
+      score: null,
     })
   })
 
@@ -689,7 +690,10 @@ describe('sanitizeSettings', () => {
 
   it('keeps every valid value', () => {
     const sections = [
-      createSection({ beatsPerBar: 7, beatUnit: 8, subdivision: 'gallop', bars: 999, tempo: MIN_BPM, repeats: 99 }),
+      {
+        ...createSection({ beatsPerBar: 7, beatUnit: 8, subdivision: 'gallop', bars: 999, tempo: MIN_BPM, repeats: 99 }),
+        scoreRange: { score: 'f'.repeat(32), start: 12, bars: 8 },
+      },
       createSection({
         parts: [
           { beatsPerBar: 16, beatUnit: 16, beats: Array(16).fill('medium'), subdivision: 'sextuplets' },
@@ -714,8 +718,31 @@ describe('sanitizeSettings', () => {
       voice: { enabled: true, pack: 'en-female', subdivisions: true, clicks: false, announceSections: true },
       mixer: { master: 0, accent: 0.123, medium: 0.4, beat: 1, sub: 0, cue: 0.7, voice: 0.5, muted: true },
       visual: { flash: true },
+      score: { id: 'f'.repeat(32), name: 'Song', fileName: 'song.gp', format: 'musicxml' },
     }
     expect(sanitizeSettings(settings)).toEqual(settings)
+  })
+
+  it('drops an unusable score link or score range and clamps a range', () => {
+    const section = (scoreRange: unknown) => ({ id: 's', parts: [{ id: 'p', beatsPerBar: 4 }], scoreRange })
+    const clean = sanitizeSettings({
+      score: { id: '', name: 'x' },
+      sections: [
+        section({ score: 'a', start: -5, bars: 0 }),
+        section({ score: 'x'.repeat(65), start: 1, bars: 1 }),
+        section({ start: 1, bars: 1 }),
+        section(null),
+      ],
+    })
+    expect(clean.score).toBeNull()
+    expect(clean.sections.map((s) => s.scoreRange)).toEqual([{ score: 'a', start: 0, bars: 1 }, undefined, undefined, undefined])
+    expect('scoreRange' in clean.sections[3]).toBe(false)
+    expect(sanitizeSettings({ score: { id: 'abc', format: 'pdf' } }).score).toEqual({
+      id: 'abc',
+      name: '',
+      fileName: '',
+      format: 'guitarpro',
+    })
   })
 
   it('is idempotent and survives a JSON round trip', () => {
