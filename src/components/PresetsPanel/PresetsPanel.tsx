@@ -432,7 +432,7 @@ export function PresetsPanel({ settings, onChange }: PanelProps) {
 
       <Panel
         title="Stored data"
-        description="Everything is kept in this browser only. Clearing it removes your settings, presets and uploaded sounds, and restarts the app with factory defaults."
+        description="Everything is kept in this browser only. Clearing it removes your settings, presets, uploaded sounds and imported song files, and restarts the app with factory defaults."
       >
         <div className="presets-panel__actions">
           <Button variant="danger" size="sm" icon={<TrashIcon />} onClick={() => void clearAll()}>

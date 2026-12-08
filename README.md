@@ -25,6 +25,8 @@ A practice metronome for the browser. Its clicks are scheduled on the Web Audio 
   | `[3/4x2, 4/4]x3` | a group repeated 3 times (groups can nest) |
 
   Bars default to 1, `*` works like `x`, and commas, semicolons or new lines separate sections. Without `~` a section plays beats only; hand-edited accents have no syntax yet.
+- **Import a song**: **Import** in the program reads a MIDI, Guitar Pro (.gp, .gpx, .gp3–.gp5) or MusicXML (.musicxml, .xml, .mxl) file into sections (rehearsal marks, signature and tempo changes, repeats played out) and saves them as a new preset. The file itself is kept in this browser for the Score tab.
+- **Score tab**: shows the imported song as notation and tablature (rendered with [alphaTab](https://www.alphatab.net/)). **Play** plays it with its own sounds (speed 50–150 %, loop, track choice, zoom; clicking a note moves the player there), and stops the metronome, as starting the metronome pauses the score. With **Follow** on, the bar the metronome is playing is highlighted while the program plays, and the score scrolls to it (it waits a moment after you scroll yourself). MIDI files have no notation, so they only give the program. If the stored file is gone (storage cleared), **Locate file…** takes it again.
 - **Rest bar (gap trainer)**: e.g. 2 bars played, 1 bar silent.
 - **Speed trainer**: raises or lowers the tempo by a step every N bars, from a start tempo to a target. At the target it holds, restarts, turns around (ping-pong) or stops. A ramp preview shows the whole path.
 - **Sounds**:
@@ -32,9 +34,9 @@ A practice metronome for the browser. Its clicks are scheduled on the Web Audio 
   - your own uploaded files (WAV, MP3 or OGG, up to 5 MB and 4 s each)
 - **Voice counting** ("one two three four"): English male, English female or Spanish female. It can also count subdivisions ("1 e and a", "1 trip let"), and you can keep or drop the clicks underneath. Words speed up at fast tempos.
 - **Mixer**: master volume with a mute button and an output meter, plus faders for accent, sub-accent, beat, subdivision and voice.
-- **Quick tab**: the main settings tab is a grid of small cells with everything used while practising: time signature and subdivision (most-used choices as chips, a picker for the rest), accents and rest bar as one-tap chips (Plain, 3+3 …; gap trainer `2:1` …), speed trainer, voice and master volume. Below them a switch shows either the program (minimized until you expand it) or your presets, at least 3 to a row, loaded with one tap. Voice, Sound, Mixer and Presets have their own tabs; the flash switch sits in the header.
+- **Quick tab**: the main settings tab is a grid of small cells with everything used while practising: time signature and subdivision (most-used choices as chips, a picker for the rest), accents and rest bar as one-tap chips (Plain, 3+3 …; gap trainer `2:1` …), speed trainer, voice and master volume. Below them a switch shows either the program (minimized until you expand it) or your presets, at least 3 to a row, loaded with one tap. Voice, Sound, Mixer, Presets and Score have their own tabs; the flash switch sits in the header.
 - **Presets**: save, rename, overwrite, delete, and import or export them as JSON. A preset keeps everything, the program included. There are also 10 factory presets (waltz, 6/8, 7/8, song form …).
-- **Clear stored data**: the button at the bottom of the Presets tab erases settings, presets, templates and uploaded sounds from this browser and restarts with factory defaults.
+- **Clear stored data**: the button at the bottom of the Presets tab erases settings, presets, templates, uploaded sounds and imported song files from this browser and restarts with factory defaults.
 - **Visual feedback**: the playing beat lights up on the beat grid, the status bar shows bar, beat, time, section and trainers, and you can turn on a screen flash on every beat.
 - **Shared rooms**: create an invite link or join by room code to share tempo, meter, subdivision, accents, the program (sections, start section, marked sections, loop and count-in) and start/stop with other listeners. The host (whoever created the room) controls them; guests follow and can stop or restart the sound on their own device. Each listener keeps local sounds and mixer settings; trainers pause, and a guest's own program comes back when they leave. Someone joining mid-song comes in at the right section and beat. The Room menu lists who is connected (pick your name there), and offers **Tap to hear the room** when a browser blocked the sound. The creator is the host and can close the room for everyone; otherwise rooms are temporary and end when everyone leaves.
 
@@ -90,6 +92,8 @@ yarn preview  # serve the production build
 yarn lint     # ESLint (see the note below)
 ```
 
+`yarn dev` and `yarn build` copy alphaTab's music font and sound font (for the Score tab) into `public/font/` and `public/soundfont/`, which are git-ignored.
+
 > **Lint and TypeScript 7.** The project compiles with TypeScript 7, which has no JavaScript compiler API yet, and `typescript-eslint` refuses to load with it. To fix `yarn lint`, follow the [TypeScript 7 side-by-side setup](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6.0): in `devDependencies`, alias `"typescript": "npm:@typescript/typescript6@^6.0.2"` and add `"@typescript/native": "npm:typescript@~7.0.2"`, then run `yarn`.
 
 ## Voice samples
@@ -126,7 +130,12 @@ src/
     room.ts                  Temporary Supabase Realtime rooms, invite links and shared playback state
     useCustomSounds.ts       Uploaded-sound list and its actions
     useKeyboardShortcuts.ts  Global shortcuts
+    db.ts                    The IndexedDB database (uploaded sounds, song files)
     storage.ts, factoryPresets.ts
+  score/       The Score tab
+    scoreFiles.ts            Imported song files in IndexedDB, keyed by content hash
+    scoreController.ts       Singleton owning the alphaTab view (loaded on demand), its synth and the
+                             bar highlight that follows the metronome (core/scoreFollow.ts)
   components/  The UI
     ui.tsx, icons.tsx        Small accessible UI kit (Slider, Stepper, Segmented, Toggle …)
     TempoControl, BeatGrid, Transport, MasterVolume, StatusBar, BeatFlash   The stage

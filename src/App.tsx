@@ -13,6 +13,7 @@ import { TempoControl } from './components/TempoControl/TempoControl'
 import { Transport } from './components/Transport/Transport'
 import { VoicePanel } from './components/VoicePanel/VoicePanel'
 import { RoomMenu } from './components/RoomMenu/RoomMenu'
+import { ScorePanel } from './components/ScorePanel/ScorePanel'
 import { CheckIcon, FlashIcon, MetronomeIcon, SaveIcon, XIcon } from './components/icons/icons'
 import { Button, IconButton, Toggle } from './components/ui/ui'
 import type { PanelProps } from './components/panelTypes'
@@ -33,12 +34,13 @@ import { useMetronome } from './state/useMetronome'
 import { presetChanged } from './state/presetSummary'
 import { lockRoomFields, useRoom } from './state/room'
 import { getPresetsState, presetActions, UNDO_MS, usePresets } from './state/usePresets'
+import { scoreController } from './score/scoreController'
 import { deleteUnusedScores } from './score/scoreFiles'
 import { useSettings, type SettingsUpdater } from './state/useSettings'
 import { useSettingsHistory } from './state/useSettingsHistory'
 import './App.css'
 
-type TabId = 'quick' | 'voice' | 'sound' | 'mixer' | 'presets'
+type TabId = 'quick' | 'voice' | 'sound' | 'mixer' | 'presets' | 'score'
 
 /** The first tab is the main one: rhythm, silence, speed trainer and program. The others hold the less used setup. */
 const TABS: readonly { id: TabId; label: string }[] = [
@@ -47,6 +49,7 @@ const TABS: readonly { id: TabId; label: string }[] = [
   { id: 'sound', label: 'Sound' },
   { id: 'mixer', label: 'Mixer' },
   { id: 'presets', label: 'Presets' },
+  { id: 'score', label: 'Score' },
 ]
 const MAIN_TAB: TabId = 'quick'
 /** How long a room hint stays on screen (ms). */
@@ -104,6 +107,9 @@ function TabContent({ tab, ...props }: PanelProps & { tab: TabId }) {
       return <MixerPanel {...props} />
     case 'presets':
       return <PresetsPanel {...props} />
+    case 'score':
+      // Not the playback props: the score follows the metronome on its own, without a re-render per pulse.
+      return <ScorePanel settings={props.settings} onChange={props.onChange} />
   }
 }
 
@@ -150,6 +156,10 @@ export default function App() {
   useEffect(() => {
     void deleteUnusedScores(settingsRef.current, getPresetsState().presets)
   }, [])
+  // The Score tab shows the linked song and follows the program's sections that came from it, even while closed.
+  useEffect(() => {
+    scoreController.sync(settings.score, settings.sections)
+  }, [settings.score, settings.sections])
   const guardedUpdate = useCallback<SettingsUpdater>((fn) => {
     if (!guestRef.current) return setSettings(fn)
     if (lockRoomFields(settingsRef.current, fn(settingsRef.current)).locked) showNotice('The host controls the tempo and rhythm.')
