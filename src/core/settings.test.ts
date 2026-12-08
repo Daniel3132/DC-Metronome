@@ -17,6 +17,8 @@ import { createSequencer } from './sequencer'
 import {
   clampBpm,
   clampTempoPercent,
+  copyName,
+  copySection,
   createDefaultSettings,
   createPart,
   createSection,
@@ -149,6 +151,37 @@ describe('ownTempo', () => {
   it('compares with the main tempo as it is played (rounded, in range)', () => {
     expect(ownTempo({ tempo: 120 }, 120.4)).toBeNull()
     expect(ownTempo({ tempo: MAX_BPM }, MAX_BPM + 50)).toBeNull()
+  })
+})
+
+describe('copySection', () => {
+  it('copies parts, repeats and tempo under new ids and the given name', () => {
+    const section = createSection({
+      name: 'Verse',
+      parts: [{ beatsPerBar: 2 }, { beatsPerBar: 7, beatUnit: 8, bars: 3 }],
+      repeats: 2,
+      tempo: 140,
+    })
+    const copy = copySection(section, 'Verse (2)')
+    expect(copy).toMatchObject({ name: 'Verse (2)', repeats: 2, tempo: 140 })
+    expect(copy.id).not.toBe(section.id)
+    expect(copy.parts.map((p) => p.id)).not.toContain(section.parts[0].id)
+    expect(copy.parts.map((p) => p.id)).not.toContain(section.parts[1].id)
+    const withoutId = (part: Part) => ({ ...part, id: '' })
+    expect(copy.parts.map(withoutId)).toEqual(section.parts.map(withoutId))
+    expect(copy.parts[1].beats).not.toBe(section.parts[1].beats)
+  })
+})
+
+describe('copyName', () => {
+  it('numbers the copy with the first free number', () => {
+    expect(copyName('Verse', ['Verse'])).toBe('Verse (2)')
+    expect(copyName('Verse', ['Verse', 'Verse (2)', 'Verse (3)'])).toBe('Verse (4)')
+    expect(copyName(' Verse ', ['Verse', 'Verse (2) '])).toBe('Verse (3)')
+  })
+
+  it('numbers a copy of a copy from the same base', () => {
+    expect(copyName('Verse (2)', ['Verse', 'Verse (2)'])).toBe('Verse (3)')
   })
 })
 

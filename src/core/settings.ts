@@ -205,6 +205,29 @@ export function createSection(init: SectionInit = {}): Section {
   }
 }
 
+/**
+ * A copy of `section` named `name`, with new section and part ids: the same parts, repeats, tempo and anything else a
+ * section carries. Ids are random, so call it outside state updaters (they must stay pure).
+ */
+export function copySection(section: Section, name: string): Section {
+  return {
+    ...section,
+    id: makeId(),
+    name,
+    parts: section.parts.map((part) => ({ ...part, id: makeId(), beats: [...part.beats] })),
+  }
+}
+
+/** A name for a copy of the section named `name`, unique among `used`: "Verse" → "Verse (2)", then "Verse (3)" … */
+export function copyName(name: string, used: readonly string[]): string {
+  const base = name.trim().replace(/\s*\(\d+\)$/, '') || 'Section'
+  const taken = new Set(used.map((n) => n.trim()))
+  for (let n = 2; ; n++) {
+    const candidate = `${base} (${n})`
+    if (!taken.has(candidate)) return candidate
+  }
+}
+
 /** A single-meter playback step with the same defaults as createSection (4 bars of 4/4). For the sequencer and its tests. */
 export function createPlaySection(partial: Partial<Omit<PlaySection, 'id'>> = {}): PlaySection {
   const step: PlaySection = {

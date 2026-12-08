@@ -12,6 +12,8 @@ import {
   beatSeconds,
   clampBpm,
   clearPicks,
+  copyName,
+  copySection,
   createPart,
   createSection,
   editedPart,
@@ -61,6 +63,8 @@ const PLACEHOLDER_SECTION: Section = {
 }
 /** Parts drawn in a matrix cell; longer sections end in "…". */
 const CELL_PARTS = 3
+/** The names Add gives new sections ("Section 4"); a copy of such a section gets the next one, not "(2)". */
+const DEFAULT_SECTION_NAME = /^Section \d+$/
 
 function sectionLabel(section: Section, index: number): string {
   return section.name.trim() || `Section ${index + 1}`
@@ -232,16 +236,20 @@ export function ProgramPanel({
   }
 
   /** A new section from the rhythm being edited (signature, accents and subdivision from the quick controls), selected. */
+  /** With a section selected, appends a copy of it; otherwise a new section with the rhythm set above. */
   function add() {
     if (!canAdd) return
-    const { beatsPerBar, beatUnit, beats, subdivision } = editedPart(settings)
-    const section = createSection({
-      name: `Section ${sections.length + 1}`,
-      beatsPerBar,
-      beatUnit,
-      beats: [...beats],
-      subdivision,
-    })
+    const nextName = `Section ${sections.length + 1}`
+    let section: Section
+    if (editing) {
+      // A default name ("Section 2") gets the next default one; a real name is numbered ("Verse (2)").
+      const name = editing.name.trim()
+      const plain = name === '' || DEFAULT_SECTION_NAME.test(name)
+      section = copySection(editing, plain ? nextName : copyName(name, sections.map((s) => s.name)))
+    } else {
+      const { beatsPerBar, beatUnit, beats, subdivision } = editedPart(settings)
+      section = createSection({ name: nextName, beatsPerBar, beatUnit, beats: [...beats], subdivision })
+    }
     onChange((prev) =>
       prev.sections.length >= MAX_SECTIONS
         ? prev
@@ -251,7 +259,7 @@ export function ProgramPanel({
           ),
     )
     focusRequest.current = { id: elId(section.id, 'name'), select: true }
-    setStatus(`Added ${section.name}.`)
+    setStatus(editing ? `Added ${section.name}, a copy of ${sectionLabel(editing, editIndex)}.` : `Added ${section.name}.`)
   }
 
   /**
@@ -655,11 +663,15 @@ export function ProgramPanel({
                 id={elId('program', 'add')}
                 className="program-panel__cell program-panel__cell--add"
                 disabled={!canAdd}
-                title="Add a section with the rhythm set above"
+                title={
+                  editing
+                    ? `Add a copy of ${sectionLabel(editing, editIndex)} at the end`
+                    : 'Add a section with the rhythm set above'
+                }
                 onClick={add}
               >
                 <PlusIcon size={16} />
-                {canAdd ? 'Add' : `Max ${MAX_SECTIONS}`}
+                {canAdd ? (editing ? 'Add copy' : 'Add') : `Max ${MAX_SECTIONS}`}
               </button>
             </li>
           </ol>
