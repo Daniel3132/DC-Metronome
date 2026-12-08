@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Copied from @coderline/alphatab by its Vite plugin at dev/build start
+public/font/
+public/soundfont/

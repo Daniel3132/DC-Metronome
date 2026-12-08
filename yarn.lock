@@ -159,6 +159,13 @@
     hashery "^1.5.1"
     keyv "^5.6.0"
 
+"@coderline/alphatab-vite@1.9.0":
+  version "1.9.0"
+  resolved "https://registry.yarnpkg.com/@coderline/alphatab-vite/-/alphatab-vite-1.9.0.tgz#62383df950b4144eddb80aea4e549fa7ab26d6fa"
+  integrity sha512-6tgtoD14rk72yfeAtAwACNJsRQAF/Y13PU8yLPO9ggNlV/MYcY8L9pPfPqVDaR3dV3MDgmQ6s3oOaGXMobVglw==
+  dependencies:
+    magic-string "^1.4.4"
+
 "@coderline/alphatab@1.9.0":
   version "1.9.0"
   resolved "https://registry.yarnpkg.com/@coderline/alphatab/-/alphatab-1.9.0.tgz#a0d2716da369cc8ad261842bb40594398a5fde89"
@@ -1230,7 +1237,7 @@ lru-cache@^5.1.1:
   dependencies:
     yallist "^3.0.2"
 
-magic-string@^1.4.3:
+magic-string@^1.4.3, magic-string@^1.4.4:
   version "1.4.5"
   resolved "https://registry.yarnpkg.com/magic-string/-/magic-string-1.4.5.tgz#201c852d51eb0664d6f66cf7ab93b20b416e48d9"
   integrity sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==
