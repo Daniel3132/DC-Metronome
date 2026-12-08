@@ -564,14 +564,15 @@ export function updateEditedPart(settings: Settings, update: (part: Part) => Par
  */
 export function stagePart(
   settings: Settings,
-  pulse: Pick<PulseEvent, 'sectionIndex' | 'partIndex'> | null,
+  pulse: Pick<PulseEvent, 'sectionId' | 'partIndex'> | null,
 ): FoundPart | null {
   if (pulse === null) return findPart(settings, settings.selected)
-  const sectionsPlay = (settings.program.enabled && settings.sections.length > 0) || loopRange(settings).length > 0
-  if (!sectionsPlay) return null
-  const section = settings.sections[pulse.sectionIndex]
+  // The pulse names its section (null: the free rhythm plays), so this holds while sections move or only some play.
+  if (pulse.sectionId === null) return null
+  const sectionIndex = settings.sections.findIndex((s) => s.id === pulse.sectionId)
+  const section = settings.sections[sectionIndex]
   const part = section?.parts[pulse.partIndex]
-  return section && part ? { section, sectionIndex: pulse.sectionIndex, part, partIndex: pulse.partIndex } : null
+  return section && part ? { section, sectionIndex, part, partIndex: pulse.partIndex } : null
 }
 
 /** The reference updatePart takes for what the stage shows (see stagePart). */
@@ -694,7 +695,7 @@ function sectionSteps(section: Section, sectionIndex: number, repeats: number, t
         subdivision,
         bars,
         tempo,
-        origin: { section: sectionIndex, part: partIndex, barOffset, sectionBars: pass * repeats },
+        origin: { section: sectionIndex, sectionId: section.id, part: partIndex, barOffset, sectionBars: pass * repeats },
       })
       barOffset += bars
     })

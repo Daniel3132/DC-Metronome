@@ -18,7 +18,7 @@ export interface ShortcutHandlers {
   toggleProgram: () => void
   toggleSpeedTrainer: () => void
   toggleFlash: () => void
-  /** Open the settings tab at `index` (0-based). */
+  /** Open the settings tab at `index` (0-based, by position; digits 1–9). An index past the last tab does nothing. */
   openTab: (index: number) => void
   /** Go back to the main (Quick) tab. */
   closeTab: () => void
@@ -52,7 +52,7 @@ export const SHORTCUTS: readonly ShortcutInfo[] = [
   { keys: ['F'], description: 'Screen flash on / off' },
   { keys: ['['], description: 'Previous section' },
   { keys: [']'], description: 'Next section' },
-  { keys: ['1 – 5'], description: 'Open a settings tab (1 = Quick)' },
+  { keys: ['1 – 9'], description: 'Open a settings tab by its position (1 = Quick)' },
   { keys: ['Esc'], description: 'Back to the Quick tab' },
   { keys: ['Ctrl', 'Z'], description: 'Undo' },
   { keys: ['Ctrl', 'Shift', 'Z'], description: 'Redo' },
@@ -187,7 +187,7 @@ export function useKeyboardShortcuts(handlers: ShortcutHandlers): void {
       handlers.stepSection(e.key === '[' ? -1 : 1)
       return
     }
-    if (e.key.length === 1 && e.key >= '1' && e.key <= '5') {
+    if (e.key.length === 1 && e.key >= '1' && e.key <= '9') {
       e.preventDefault()
       handlers.openTab(Number(e.key) - 1)
       return

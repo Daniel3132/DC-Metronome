@@ -109,6 +109,8 @@ export interface PartRef {
 export interface PlayOrigin {
   /** Index of the program section. */
   section: number
+  /** Id of that section (stays right while the program is reordered or only some sections play). */
+  sectionId: string
   /** Index of the part within that section. */
   part: number
   /** Bars of the section played before this step starts (earlier parts and repetitions). */
@@ -299,6 +301,8 @@ export interface PulseEvent {
   sectionIndex: number
   /** Part of that section (0 for steps without an origin). */
   partIndex: number
+  /** Id of the program section this pulse belongs to (the next one during a count-in); null for the free rhythm. */
+  sectionId: string | null
   /** 0-based bar within the current section (counting all its parts and repetitions). */
   sectionBar: number
   /** Bars the current section lasts while the sequence advances (program mode); null otherwise. */

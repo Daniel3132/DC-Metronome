@@ -1,7 +1,8 @@
-// User-uploaded sounds, persisted in IndexedDB (database 'dcmetronome', object store 'sounds').
+// User-uploaded sounds, persisted in IndexedDB (the app database, store 'sounds'; see state/db.ts).
 
 import { MAX_CUSTOM_SOUND_BYTES, MAX_CUSTOM_SOUND_SECONDS } from '../core/constants'
 import { makeId } from '../core/settings'
+import { openDb, StorageUnavailableError, withStore as withDbStore } from '../state/db'
 
 export interface CustomSoundMeta {
   /** Bare id; the SoundId used in settings is `custom:${id}`. */
@@ -18,9 +19,6 @@ interface StoredSound extends CustomSoundMeta {
   data: ArrayBuffer
 }
 
-const DB_NAME = 'dcmetronome'
-const DB_VERSION = 1
-const STORE = 'sounds'
 const MAX_NAME_LENGTH = 60
 
 const MESSAGES = {
@@ -34,72 +32,9 @@ const MESSAGES = {
   missing: 'This sound no longer exists',
 } as const
 
-let dbPromise: Promise<IDBDatabase> | null = null
-
-function openDb(): Promise<IDBDatabase> {
-  dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
-    // Throws (or is missing) in some private modes and sandboxed iframes.
-    if (typeof indexedDB === 'undefined') throw new Error(MESSAGES.unavailable)
-    const request = indexedDB.open(DB_NAME, DB_VERSION)
-    request.onupgradeneeded = () => {
-      const db = request.result
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' })
-    }
-    request.onsuccess = () => {
-      const db = request.result
-      // Let a newer version in another tab upgrade; the next call reopens.
-      db.onversionchange = () => {
-        db.close()
-        dbPromise = null
-      }
-      db.onclose = () => {
-        dbPromise = null
-      }
-      resolve(db)
-    }
-    request.onerror = () => reject(new Error(MESSAGES.unavailable, { cause: request.error }))
-  }).catch((error: unknown) => {
-    // Allow a retry later instead of caching the failure forever.
-    dbPromise = null
-    throw error instanceof Error && error.message === MESSAGES.unavailable
-      ? error
-      : new Error(MESSAGES.unavailable, { cause: error })
-  })
-  return dbPromise
-}
-
-/**
- * Delete the whole custom sound library (the IndexedDB database). Closes this tab's connection first so the delete is
- * not blocked by it; resolves once deleted, or when another tab still holds the database open (it goes when that closes).
- */
-export async function deleteCustomSoundsDb(): Promise<void> {
-  if (typeof indexedDB === 'undefined') return
-  const open = dbPromise
-  dbPromise = null
-  if (open) {
-    try {
-      ;(await open).close()
-    } catch {
-      // Never opened: nothing to close.
-    }
-  }
-  await new Promise<void>((resolve) => {
-    const request = indexedDB.deleteDatabase(DB_NAME)
-    request.onsuccess = () => resolve()
-    request.onerror = () => resolve()
-    request.onblocked = () => resolve()
-  })
-}
-
-/** Run one transaction; `body` issues requests and returns a getter for the result, read once it has committed. */
-async function withStore<T>(mode: IDBTransactionMode, body: (store: IDBObjectStore) => () => T): Promise<T> {
-  const db = await openDb()
-  return new Promise<T>((resolve, reject) => {
-    const tx = db.transaction(STORE, mode)
-    const result = body(tx.objectStore(STORE))
-    tx.oncomplete = () => resolve(result())
-    tx.onabort = () => reject(tx.error ?? new DOMException('Transaction aborted', 'AbortError'))
-  })
+/** One transaction on the sounds store (see withStore in state/db.ts). */
+function withStore<T>(mode: IDBTransactionMode, body: (store: IDBObjectStore) => () => T): Promise<T> {
+  return withDbStore('sounds', mode, body)
 }
 
 function toMeta(record: StoredSound): CustomSoundMeta {
@@ -115,6 +50,7 @@ function toMeta(record: StoredSound): CustomSoundMeta {
 /** Storage failures as user-facing errors (our own messages pass through). */
 function storageError(error: unknown): Error {
   if (error instanceof Error && (Object.values(MESSAGES) as string[]).includes(error.message)) return error
+  if (error instanceof StorageUnavailableError) return new Error(MESSAGES.unavailable, { cause: error })
   if (error instanceof DOMException && error.name === 'QuotaExceededError') return new Error(MESSAGES.quota, { cause: error })
   return new Error(MESSAGES.failed, { cause: error })
 }

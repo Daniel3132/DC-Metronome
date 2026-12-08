@@ -93,6 +93,16 @@ export function usePresets(): PresetsState {
   return useSyncExternalStore(subscribe, current, current)
 }
 
+/** The presets state for code outside React (stored-file cleanup, the folder mirror); see subscribePresets. */
+export function getPresetsState(): PresetsState {
+  return current()
+}
+
+/** Call `listener` whenever the presets change (also from another tab). Returns the unsubscribe function. */
+export function subscribePresets(listener: () => void): () => void {
+  return subscribe(listener)
+}
+
 function moved<T>(list: readonly T[], from: number, to: number): T[] {
   const next = [...list]
   const [item] = next.splice(from, 1)

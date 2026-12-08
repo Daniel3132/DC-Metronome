@@ -70,7 +70,7 @@ The browser uses the public publishable key; never set a secret or legacy servic
 | `A` | Speed trainer on / off |
 | `F` | Screen flash on / off |
 | `[` / `]` | Previous / next section |
-| `1` – `5` | Open a settings tab (`1` = Quick) |
+| `1` – `9` | Open a settings tab by its position (`1` = Quick) |
 | `Esc` | Back to the Quick tab |
 | `Ctrl` + `Z` | Undo (`⌘` + `Z` on a Mac) |
 | `Ctrl` + `Shift` + `Z` or `Ctrl` + `Y` | Redo |

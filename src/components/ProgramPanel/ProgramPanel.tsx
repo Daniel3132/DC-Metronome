@@ -184,8 +184,8 @@ export function ProgramPanel({
   const pulse = playback.status === 'playing' ? playback.pulse : null
   // Sections marked "play only these" (double-click, Shift+click, Ctrl+click): only those play; Loop decides repeating.
   const loop = loopRange(settings)
-  // Sections play in program mode or while some are marked; otherwise the free rhythm plays.
-  const playingIndex = pulse && (program.enabled || loop.length > 0) ? pulse.sectionIndex : -1
+  // The section of the pulse heard now (it names it; none while the free rhythm plays).
+  const playingIndex = pulse && pulse.sectionId !== null ? sections.findIndex((s) => s.id === pulse.sectionId) : -1
   const loopLabel = describeRuns(loop)
 
   const totalBars = sections.reduce((sum, s) => sum + sectionBars(s), 0)
