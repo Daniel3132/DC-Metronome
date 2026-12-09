@@ -145,6 +145,137 @@
   align-self: flex-start;
 }
 
+/* What the room is doing, and the one action that matters when this device is silent. */
+.room-menu__playback {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.room-menu__playback p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.room-menu__playback.is-silent {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.room-menu__playback .ui-button {
+  width: 100%;
+}
+
+.room-menu__playback .room-menu__hint {
+  color: var(--text-secondary);
+  font-weight: var(--fw-regular, 400);
+}
+
+/* Who is connected: a compact list, this device first, then the host. */
+.room-menu__people {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+
+.room-menu__people h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.room-menu__count {
+  min-width: 20px;
+  padding: 0 6px;
+  color: var(--text);
+  background: var(--surface-3);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.room-menu__peers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 180px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.room-menu__peer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+
+.room-menu__avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--text-secondary);
+  background: var(--surface-3);
+  border-radius: 50%;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+}
+
+.room-menu__peer.is-you .room-menu__avatar {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.room-menu__peer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-menu__rename {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.room-menu__exit {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.room-menu__confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--danger-soft);
+  border-radius: var(--radius-sm);
+}
+
+.room-menu__confirm p {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
 @media (max-width: 520px) {
   .room-menu {
     inset: auto 8px 8px;

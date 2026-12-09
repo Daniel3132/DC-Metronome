@@ -91,6 +91,66 @@ export function groupingKey(groups: readonly number[]): string {
   return groups.join('+')
 }
 
+/** Key of the swing accent pattern; also how the program text writes it: `4/4(swing)`. */
+export const SWING_KEY = 'swing'
+
+/** Whether a meter gets the swing pattern: an even number of beats over 2 or 4 (2/4, 4/4, 6/4 …). */
+export function swingFits(beatsPerBar: number, beatUnit: BeatUnit): boolean {
+  return Number.isInteger(beatsPerBar) && beatsPerBar >= 2 && beatsPerBar % 2 === 0 && (beatUnit === 2 || beatUnit === 4)
+}
+
+/** Jazz swing accents: the click on 2 and 4 only, so every odd beat (1, 3 …) is silent and every even beat accented. */
+export function swingBeats(beatsPerBar: number): BeatLevel[] {
+  const count = Math.min(MAX_BEATS_PER_BAR, Math.max(1, Math.round(beatsPerBar) || 1))
+  return Array.from({ length: count }, (_, i) => (i % 2 === 1 ? 'accent' : 'mute'))
+}
+
+/** A one-tap accent pattern of the quick controls. */
+export interface AccentPattern {
+  /** Unique per meter: the grouping key ("4" for plain 4/4, "3+2") or SWING_KEY. */
+  key: string
+  label: string
+  title: string
+  /** Shown in the minimized rhythm row. */
+  summary: string
+  beats: BeatLevel[]
+}
+
+/**
+ * The accent patterns offered for a meter: plain (accent on 1 only), the suggested groupings (accentGroupings), then
+ * swing where it fits (swingFits).
+ */
+export function accentPatterns(beatsPerBar: number, beatUnit: BeatUnit): AccentPattern[] {
+  const patterns = accentGroupings(beatsPerBar).map((g): AccentPattern => {
+    const key = groupingKey(g)
+    const beats = beatsFromGrouping(g)
+    return g.length === 1
+      ? { key, label: 'Plain', title: 'Plain: accent on 1 only', summary: 'Plain accents', beats }
+      : { key, label: key, title: `Accents grouped ${key}`, summary: `Accents ${key}`, beats }
+  })
+  if (swingFits(beatsPerBar, beatUnit)) {
+    const clicks = Array.from({ length: beatsPerBar / 2 }, (_, i) => String(2 * i + 2))
+    const list = clicks.length === 1 ? clicks[0] : `${clicks.slice(0, -1).join(', ')} and ${clicks[clicks.length - 1]}`
+    patterns.push({
+      key: SWING_KEY,
+      label: 'Swing',
+      title: `Swing: click on ${list} only`,
+      summary: 'Swing accents',
+      beats: swingBeats(beatsPerBar),
+    })
+  }
+  return patterns
+}
+
+/** The entry of accentPatterns whose accents match `beats` exactly, or null when they were edited by hand. */
+export function matchingAccentPattern(beats: readonly BeatLevel[], beatUnit: BeatUnit): AccentPattern | null {
+  return (
+    accentPatterns(beats.length, beatUnit).find(
+      (pattern) => pattern.beats.length === beats.length && pattern.beats.every((level, i) => level === beats[i]),
+    ) ?? null
+  )
+}
+
 /** The suggested grouping whose accents match `beats` exactly, or null when the accents were edited by hand. */
 export function matchingGrouping(beats: readonly BeatLevel[]): number[] | null {
   for (const grouping of suggestedGroupings(beats.length)) {

@@ -435,6 +435,7 @@ function pulseEvent(state: State, settings: PlaybackSettings): PulseEvent {
     beatDuration,
     sectionIndex: origin?.section ?? state.sectionIndex,
     partIndex: origin?.part ?? 0,
+    sectionId: origin?.sectionId ?? null,
     sectionBar,
     sectionBars: settings.program.enabled ? (origin?.sectionBars ?? barsOf(section)) : null,
     countIn,

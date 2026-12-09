@@ -1,6 +1,10 @@
 import { useEffect, useEffectEvent } from 'react'
 
 export interface ShortcutHandlers {
+  /** Undo the last edit (Ctrl+Z). */
+  undo: () => void
+  /** Redo what was undone (Ctrl+Shift+Z, Ctrl+Y). */
+  redo: () => void
   togglePlay: () => void
   tap: () => void
   /** Change the tempo by `delta` BPM. */
@@ -14,7 +18,7 @@ export interface ShortcutHandlers {
   toggleProgram: () => void
   toggleSpeedTrainer: () => void
   toggleFlash: () => void
-  /** Open the settings tab at `index` (0-based). */
+  /** Open the settings tab at `index` (0-based, by position; digits 1–9). An index past the last tab does nothing. */
   openTab: (index: number) => void
   /** Go back to the main (Quick) tab. */
   closeTab: () => void
@@ -48,8 +52,11 @@ export const SHORTCUTS: readonly ShortcutInfo[] = [
   { keys: ['F'], description: 'Screen flash on / off' },
   { keys: ['['], description: 'Previous section' },
   { keys: [']'], description: 'Next section' },
-  { keys: ['1 – 5'], description: 'Open a settings tab (1 = Quick)' },
+  { keys: ['1 – 9'], description: 'Open a settings tab by its position (1 = Quick)' },
   { keys: ['Esc'], description: 'Back to the Quick tab' },
+  { keys: ['Ctrl', 'Z'], description: 'Undo' },
+  { keys: ['Ctrl', 'Shift', 'Z'], description: 'Redo' },
+  { keys: ['Ctrl', 'Y'], description: 'Redo' },
 ]
 
 const BPM_STEP = 1
@@ -111,18 +118,33 @@ const TOGGLES: Readonly<Partial<Record<string, ToggleHandler>>> = {
   f: 'toggleFlash',
 }
 
+/** Ctrl+Z (⌘Z on a Mac) undoes; Ctrl+Shift+Z or Ctrl+Y redoes. Null for any other key. */
+function historyStep(e: KeyboardEvent): 'undo' | 'redo' | null {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return null
+  const key = e.key.toLowerCase()
+  if (key === 'z') return e.shiftKey ? 'redo' : 'undo'
+  if (key === 'y' && !e.shiftKey) return 'redo'
+  return null
+}
+
 function isSpace(e: KeyboardEvent): boolean {
   return e.key === ' ' || e.key === 'Spacebar'
 }
 
 /**
- * Global keyboard shortcuts (see SHORTCUTS). Ignored while typing in a form field, with Meta/Alt (Ctrl only on the
- * tempo arrows), or while a
- * modal dialog is open.
+ * Global keyboard shortcuts (see SHORTCUTS). Ignored while typing in a form field (where Ctrl+Z is the field's own
+ * undo), with Meta/Alt (Ctrl only on the tempo arrows and for undo/redo), or while a modal dialog is open.
  * Space always means start/stop, so it never also activates the focused button.
  */
 export function useKeyboardShortcuts(handlers: ShortcutHandlers): void {
   const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
+    const step = historyStep(e)
+    if (step !== null) {
+      if (e.isComposing || isTextEntry(e.target) || modalOpen()) return
+      e.preventDefault()
+      handlers[step]()
+      return
+    }
     if (ignored(e)) return
 
     if (isSpace(e)) {
@@ -165,7 +187,7 @@ export function useKeyboardShortcuts(handlers: ShortcutHandlers): void {
       handlers.stepSection(e.key === '[' ? -1 : 1)
       return
     }
-    if (e.key.length === 1 && e.key >= '1' && e.key <= '5') {
+    if (e.key.length === 1 && e.key >= '1' && e.key <= '9') {
       e.preventDefault()
       handlers.openTab(Number(e.key) - 1)
       return

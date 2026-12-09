@@ -17,6 +17,8 @@ import { createSequencer } from './sequencer'
 import {
   clampBpm,
   clampTempoPercent,
+  copyName,
+  copySection,
   createDefaultSettings,
   createPart,
   createSection,
@@ -26,18 +28,23 @@ import {
   effectiveBpm,
   findPart,
   makeId,
+  ownTempo,
   playbackSettings,
   sanitizeSettings,
   sectionBars,
   selectPart,
   selectSection,
+  shownTempo,
+  startSectionTempo,
   toCurrent,
   updateEditedPart,
   updatePart,
   withDefaultProgram,
+  withShownTempo,
   clearPicks,
   loopRange,
   pickAll,
+  pickOnly,
   pickRange,
   togglePick,
 } from './settings'
@@ -131,6 +138,98 @@ describe('clampBpm', () => {
     [Number.NEGATIVE_INFINITY, MIN_BPM],
   ])('clampBpm(%s) = %s', (input, expected) => {
     expect(clampBpm(input)).toBe(expected)
+  })
+})
+
+describe('ownTempo', () => {
+  it('is the section tempo only when it differs from the main tempo', () => {
+    expect(ownTempo({ tempo: 140 }, 120)).toBe(140)
+    expect(ownTempo({ tempo: 120 }, 120)).toBeNull()
+    expect(ownTempo({ tempo: null }, 120)).toBeNull()
+  })
+
+  it('compares with the main tempo as it is played (rounded, in range)', () => {
+    expect(ownTempo({ tempo: 120 }, 120.4)).toBeNull()
+    expect(ownTempo({ tempo: MAX_BPM }, MAX_BPM + 50)).toBeNull()
+  })
+})
+
+describe('copySection', () => {
+  it('copies parts, repeats and tempo under new ids and the given name', () => {
+    const section = createSection({
+      name: 'Verse',
+      parts: [{ beatsPerBar: 2 }, { beatsPerBar: 7, beatUnit: 8, bars: 3 }],
+      repeats: 2,
+      tempo: 140,
+    })
+    const copy = copySection(section, 'Verse (2)')
+    expect(copy).toMatchObject({ name: 'Verse (2)', repeats: 2, tempo: 140 })
+    expect(copy.id).not.toBe(section.id)
+    expect(copy.parts.map((p) => p.id)).not.toContain(section.parts[0].id)
+    expect(copy.parts.map((p) => p.id)).not.toContain(section.parts[1].id)
+    const withoutId = (part: Part) => ({ ...part, id: '' })
+    expect(copy.parts.map(withoutId)).toEqual(section.parts.map(withoutId))
+    expect(copy.parts[1].beats).not.toBe(section.parts[1].beats)
+  })
+})
+
+describe('copyName', () => {
+  it('numbers the copy with the first free number', () => {
+    expect(copyName('Verse', ['Verse'])).toBe('Verse (2)')
+    expect(copyName('Verse', ['Verse', 'Verse (2)', 'Verse (3)'])).toBe('Verse (4)')
+    expect(copyName(' Verse ', ['Verse', 'Verse (2) '])).toBe('Verse (3)')
+  })
+
+  it('numbers a copy of a copy from the same base', () => {
+    expect(copyName('Verse (2)', ['Verse', 'Verse (2)'])).toBe('Verse (3)')
+  })
+})
+
+describe('shown tempo (the big readout)', () => {
+  /** Main tempo 120; "Verse" has its own 140, "Chorus" follows the main tempo. */
+  function program(): Settings {
+    const verse = createSection({ name: 'Verse', tempo: 140 })
+    const chorus = createSection({ name: 'Chorus', tempo: null })
+    return { ...createDefaultSettings(), bpm: 120, sections: [verse, chorus], selected: null, loopSections: [] }
+  }
+
+  it('shows the section tempo when the section has its own, else the main tempo', () => {
+    const settings = program()
+    const [verse, chorus] = settings.sections
+    expect(shownTempo(settings, verse.id)).toBe(140)
+    expect(shownTempo(settings, chorus.id)).toBe(120)
+    expect(shownTempo(settings, null)).toBe(120)
+    expect(shownTempo(settings, 'gone')).toBe(120)
+  })
+
+  it('edits only that section tempo, clamped, and leaves the main tempo alone', () => {
+    const settings = program()
+    const verse = settings.sections[0]
+    const next = withShownTempo(settings, verse.id, 150)
+    expect(next.sections[0].tempo).toBe(150)
+    expect(next.sections[1]).toBe(settings.sections[1])
+    expect(next.bpm).toBe(120)
+    expect(withShownTempo(settings, verse.id, MAX_BPM + 100).sections[0].tempo).toBe(MAX_BPM)
+    expect(withShownTempo(settings, verse.id, 140)).toBe(settings)
+  })
+
+  it('edits the main tempo for a section that follows it, for none and for a missing one', () => {
+    const settings = program()
+    const chorus = settings.sections[1]
+    for (const id of [chorus.id, null, 'gone']) {
+      const next = withShownTempo(settings, id, 100)
+      expect(next.bpm).toBe(100)
+      expect(next.sections).toBe(settings.sections)
+    }
+  })
+
+  it('previews the tempo Start plays first: first pick, else the selected section, else the first', () => {
+    const settings = { ...program(), program: { ...program().program, enabled: true } }
+    expect(startSectionTempo(settings)).toBe(140)
+    expect(startSectionTempo(selectSection(settings, 1))).toBeNull()
+    expect(startSectionTempo(pickOnly(selectSection(settings, 1), 0))).toBe(140)
+    expect(startSectionTempo(pickOnly(settings, 1))).toBeNull()
+    expect(startSectionTempo({ ...settings, program: { ...settings.program, enabled: false } })).toBeNull()
   })
 })
 
@@ -786,15 +885,12 @@ describe('playbackSettings', () => {
     expect(played.program.enabled).toBe(false)
   })
 
-  it('loops the selected section outside program mode, at the main tempo', () => {
+  it('plays the free rhythm outside program mode even with a section selected (selecting only chooses what is edited)', () => {
     const base = mixed()
     const settings = selectSection({ ...base, program: { enabled: false, loop: false, countIn: false } }, 0)
     const played = playbackSettings(settings)
-    expect(played.program).toEqual({ enabled: true, loop: true, countIn: false })
-    expect(played.sections.map((s) => [s.beatsPerBar, s.tempo])).toEqual([
-      [2, null],
-      [4, null],
-    ])
+    expect(played.program.enabled).toBe(false)
+    expect(played.sections).toEqual([{ ...settings.current, name: '', tempo: null }])
   })
 
   it('makes the sequencer report sections, parts and bars of the program', () => {
@@ -875,49 +971,62 @@ describe('picking several sections', () => {
   const ids = (s: Settings, indexes: number[]) => indexes.map((i) => s.sections[i].id)
   const editing = (s: Settings) => findPart(s, s.selected)?.sectionIndex
 
-  it('Shift picks a range from the selected section, which stays edited', () => {
+  it('Shift+arrows pick a range from the selected section, which stays edited', () => {
     const start = selectSection(five(), 1)
     const next = pickRange(start, 3)
     expect(next.loopSections).toEqual(ids(next, [1, 2, 3]))
     expect(editing(next)).toBe(1)
-    // Backwards from the same anchor.
     const back = pickRange(next, 0)
     expect(back.loopSections).toEqual(ids(back, [0, 1]))
     expect(editing(back)).toBe(1)
-    // Back to the anchor alone: a plain selection.
-    expect(pickRange(back, 1).loopSections).toEqual([])
+    // Back to the anchor alone: only that one plays.
+    expect(pickRange(back, 1).loopSections).toEqual(ids(back, [1]))
   })
 
-  it('Shift with nothing selected just selects', () => {
+  it('Shift+arrow with nothing selected picks just that section', () => {
     const next = pickRange(five(), 2)
     expect(editing(next)).toBe(2)
-    expect(next.loopSections).toEqual([])
+    expect(next.loopSections).toEqual(ids(next, [2]))
+  })
+
+  it('double-click / Shift+click plays only that section; again plays everything', () => {
+    const only = pickOnly(selectSection(five(), 0), 3)
+    expect(only.loopSections).toEqual(ids(only, [3]))
+    expect(editing(only)).toBe(3)
+    // Another section replaces it.
+    const other = pickOnly(only, 1)
+    expect(other.loopSections).toEqual(ids(other, [1]))
+    // The same one again: every section plays, the selection stays.
+    const all = pickOnly(other, 1)
+    expect(all.loopSections).toEqual([])
+    expect(editing(all)).toBe(1)
   })
 
   it('Ctrl adds and removes single sections, in program order', () => {
     let s = selectSection(five(), 3)
     s = togglePick(s, 0)
-    expect(s.loopSections).toEqual(ids(s, [0, 3]))
+    expect(s.loopSections).toEqual(ids(s, [0]))
     expect(editing(s)).toBe(0)
     s = togglePick(s, 4)
-    expect(s.loopSections).toEqual(ids(s, [0, 3, 4]))
-    s = togglePick(s, 4)
-    expect(s.loopSections).toEqual(ids(s, [0, 3]))
+    expect(s.loopSections).toEqual(ids(s, [0, 4]))
+    s = togglePick(s, 2)
+    expect(s.loopSections).toEqual(ids(s, [0, 2, 4]))
     // Taking out the edited one moves editing to another pick.
-    s = togglePick(s, 0)
+    s = togglePick(s, 2)
+    expect(s.loopSections).toEqual(ids(s, [0, 4]))
+    expect(editing(s)).toBe(0)
+    // The last one out: every section plays again, the selection stays.
+    s = togglePick(togglePick(s, 4), 0)
     expect(s.loopSections).toEqual([])
-    expect(editing(s)).toBe(3)
-    // And the last one out selects none.
-    s = togglePick(s, 3)
-    expect(s.selected).toBeNull()
+    expect(editing(s)).toBe(0)
   })
 
-  it('Ctrl+A picks all; selecting one section or clearing drops the picks', () => {
+  it('Ctrl+A picks all; selecting or deselecting keeps the picks; clearing drops them', () => {
     const all = pickAll(selectSection(five(), 2))
     expect(loopRange(all)).toEqual([0, 1, 2, 3, 4])
     expect(editing(all)).toBe(2)
-    expect(selectSection(all, 4).loopSections).toEqual([])
-    expect(selectPart(all, null).loopSections).toEqual([])
+    expect(selectSection(all, 4).loopSections).toEqual(all.loopSections)
+    expect(selectPart(all, null).loopSections).toEqual(all.loopSections)
     const cleared = clearPicks(all)
     expect(cleared.loopSections).toEqual([])
     expect(editing(cleared)).toBe(2)
@@ -929,20 +1038,35 @@ describe('picking several sections', () => {
     expect(selectPart(s, { section: other.id, part: other.parts[0].id }).loopSections).toEqual(s.loopSections)
   })
 
-  it('plays only the picked sections, looping from the first, with their repeats and tempos in program mode', () => {
-    let s = togglePick(selectSection(five(), 1), 3)
+  it('plays only the picked sections from the first, with their repeats and tempos in program mode; Loop decides repeating', () => {
+    let s = togglePick(togglePick(five(), 1), 3)
     s = { ...s, program: { enabled: true, loop: false, countIn: false } }
-    const play = playbackSettings(s)
-    expect(play.program).toEqual({ enabled: true, loop: true, countIn: false })
-    expect(play.activeSection).toBe(0)
-    expect(play.sections.map((step) => step.origin?.section)).toEqual([1, 1, 3, 3])
-    expect(play.sections.map((step) => step.tempo)).toEqual([110, 110, 130, 130])
+    const once = playbackSettings(s)
+    expect(once.program).toEqual({ enabled: true, loop: false, countIn: false })
+    expect(once.activeSection).toBe(0)
+    expect(once.sections.map((step) => step.origin?.section)).toEqual([1, 1, 3, 3])
+    expect(once.sections.map((step) => step.tempo)).toEqual([110, 110, 130, 130])
+    expect(playbackSettings({ ...s, program: { ...s.program, loop: true } }).program.loop).toBe(true)
+  })
+
+  it('a single picked section plays once with Loop off, and over and over with Loop on', () => {
+    const s = pickOnly(five(), 2)
+    const once = playbackSettings({ ...s, program: { enabled: true, loop: false, countIn: false } })
+    expect(once.sections.map((step) => step.origin?.section)).toEqual([2, 2])
+    expect(once.program.loop).toBe(false)
+    const looped = playbackSettings({ ...s, program: { enabled: true, loop: true, countIn: false } })
+    expect(looped.program.loop).toBe(true)
+    // The sequencer really stops after one play-through with Loop off: 2 repeats × 2 bars of 5 beats.
+    const seq = createSequencer(once, 0)
+    let beats = 0
+    for (let pulse = seq.next(once); pulse; pulse = seq.next(once)) if (pulse.pulse === 0) beats++
+    expect(beats).toBe(2 * 2 * 5)
   })
 
   it('plays one pass of each at the main tempo outside program mode', () => {
     const s = pickRange(selectSection(five(), 2), 3)
     const play = playbackSettings(s)
-    expect(play.program.loop).toBe(true)
+    expect(play.program.loop).toBe(s.program.loop)
     expect(play.sections.map((step) => step.origin?.section)).toEqual([2, 3])
     expect(play.sections.every((step) => step.tempo === null)).toBe(true)
   })
@@ -959,8 +1083,10 @@ describe('picking several sections', () => {
   it('ignores picks of deleted sections and drops stale ones when loading', () => {
     const s = pickRange(selectSection(five(), 0), 1)
     const without = { ...s, sections: s.sections.filter((x) => x.id !== s.sections[1].id) }
-    expect(loopRange(without)).toEqual([])
-    expect(sanitizeSettings(without).loopSections).toEqual([])
+    expect(loopRange(without)).toEqual([0])
+    expect(sanitizeSettings(without).loopSections).toEqual([s.sections[0].id])
     expect(sanitizeSettings(s).loopSections).toEqual(s.loopSections)
+    // Picks do not depend on a selection.
+    expect(sanitizeSettings({ ...s, selected: null }).loopSections).toEqual(s.loopSections)
   })
 })

@@ -2,13 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { BEAT_LEVELS, MAX_BEATS_PER_BAR, MAX_BPM, MIN_BPM } from './constants'
 import {
   accentGroupings,
+  accentPatterns,
   beatsFromGrouping,
   cycleBeatLevel,
   defaultGrouping,
   matchingAccentGrouping,
+  matchingAccentPattern,
   matchingGrouping,
   resizeBeats,
   suggestedGroupings,
+  SWING_KEY,
+  swingBeats,
+  swingFits,
   tempoMarking,
 } from './meter'
 import type { BeatLevel } from './types'
@@ -255,5 +260,63 @@ describe('tempoMarking', () => {
     expect(tempoMarking(0)).toBe('Larghissimo')
     expect(tempoMarking(1000)).toBe('Prestissimo')
     expect(tempoMarking(Number.NaN)).toBe('')
+  })
+})
+
+describe('swing accents', () => {
+  it('fits even meters over 2 or 4 only', () => {
+    for (const [beats, unit] of [[2, 4], [4, 4], [6, 4], [2, 2], [4, 2], [16, 4]] as const) {
+      expect(swingFits(beats, unit)).toBe(true)
+    }
+    for (const [beats, unit] of [[3, 4], [5, 4], [1, 4], [6, 8], [4, 8], [12, 8], [4, 16]] as const) {
+      expect(swingFits(beats, unit)).toBe(false)
+    }
+  })
+
+  it('clicks on the even beats only (2 and 4), the odd ones silent', () => {
+    expect(swingBeats(4)).toEqual(['mute', 'accent', 'mute', 'accent'])
+    expect(swingBeats(2)).toEqual(['mute', 'accent'])
+    expect(swingBeats(MAX_BEATS_PER_BAR + 4)).toHaveLength(MAX_BEATS_PER_BAR)
+  })
+})
+
+describe('accentPatterns', () => {
+  const keys = (beats: number, unit: 2 | 4 | 8 | 16) => accentPatterns(beats, unit).map((p) => p.label)
+
+  it('offers plain, the groupings, then swing where it fits', () => {
+    expect(keys(4, 4)).toEqual(['Plain', 'Swing'])
+    expect(keys(6, 4)).toEqual(['Plain', '3+3', '2+2+2', 'Swing'])
+    expect(keys(3, 4)).toEqual(['Plain'])
+    expect(keys(6, 8)).toEqual(['Plain', '3+3', '2+2+2'])
+  })
+
+  it('names the clicks of the swing pattern in its title', () => {
+    const swing = (beats: number) => accentPatterns(beats, 4).find((p) => p.key === SWING_KEY)?.title
+    expect(swing(4)).toBe('Swing: click on 2 and 4 only')
+    expect(swing(2)).toBe('Swing: click on 2 only')
+    expect(swing(6)).toBe('Swing: click on 2, 4 and 6 only')
+  })
+
+  it('has unique keys whose beats fit the meter', () => {
+    for (let beats = 1; beats <= MAX_BEATS_PER_BAR; beats++) {
+      for (const unit of [2, 4, 8, 16] as const) {
+        const patterns = accentPatterns(beats, unit)
+        expect(new Set(patterns.map((p) => p.key)).size).toBe(patterns.length)
+        for (const p of patterns) expect(p.beats).toHaveLength(beats)
+      }
+    }
+  })
+})
+
+describe('matchingAccentPattern', () => {
+  it('recognizes plain, grouped and swing accents', () => {
+    expect(matchingAccentPattern(beatsFromGrouping([4]), 4)?.label).toBe('Plain')
+    expect(matchingAccentPattern(beatsFromGrouping([3, 3]), 8)?.label).toBe('3+3')
+    expect(matchingAccentPattern(swingBeats(4), 4)?.key).toBe(SWING_KEY)
+  })
+
+  it('returns null for hand-edited accents and for swing where it does not fit', () => {
+    expect(matchingAccentPattern(['accent', 'normal', 'mute', 'normal'], 4)).toBeNull()
+    expect(matchingAccentPattern(swingBeats(4), 8)).toBeNull()
   })
 })

@@ -113,16 +113,11 @@ function outputLatency(ctx: AudioContext): number {
 
 /**
  * Map a shared wall-clock start (ms, Date.now() scale) onto this context's clock. Output latency is subtracted so
- * the first click is *heard* at that instant, also through slow outputs such as Bluetooth. A start that is already
- * too close (slow asset loading) moves forward by whole bars so it stays on the room's bar grid.
+ * the first click is *heard* at that instant, also through slow outputs such as Bluetooth. It may be in the past (a
+ * late joiner, a slow load): the sequencer then starts there and the engine skips what is already over.
  */
-function sharedStartTime(ctx: AudioContext, sharedStartAt: number, barSeconds?: number): number {
-  const earliest = ctx.currentTime + START_DELAY
-  let startTime = ctx.currentTime + (sharedStartAt - Date.now()) / 1000 - outputLatency(ctx)
-  if (startTime >= earliest) return startTime
-  if (!barSeconds || !(barSeconds > 0)) return earliest
-  startTime += Math.ceil((earliest - startTime) / barSeconds) * barSeconds
-  return startTime
+function sharedStartTime(ctx: AudioContext, sharedStartAt: number): number {
+  return ctx.currentTime + (sharedStartAt - Date.now()) / 1000 - outputLatency(ctx)
 }
 
 function sameMixer(a: MixerSettings, b: MixerSettings): boolean {
@@ -251,6 +246,8 @@ export class MetronomeEngine {
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   /** Set by keepAwake(): never suspend the context when idle. */
   private awake = false
+  /** Pulses before this context time are skipped silently (joining a shared start that is already past). */
+  private skipBefore = -Infinity
 
   private readonly sounding = new Set<Sounding>()
   /** Section announcements waiting for their pulse to be heard (speech synthesis cannot be scheduled ahead). */
@@ -296,7 +293,7 @@ export class MetronomeEngine {
    * resumes the AudioContext, waits (max ~1.5 s) for the needed buffers, then schedules the first pulse a few
    * tens of milliseconds ahead. Errors are reported through the snapshot's `error`, not thrown.
    */
-  start = async (sharedStartAt?: number, barSeconds?: number): Promise<void> => {
+  start = async (sharedStartAt?: number): Promise<void> => {
     if (this.snapshot.status !== 'stopped') return
     const token = ++this.startToken
     this.publish({ status: 'starting', pulse: null, startTime: null, ended: false, error: null })
@@ -314,7 +311,10 @@ export class MetronomeEngine {
 
       const startTime = sharedStartAt === undefined
         ? ctx.currentTime + START_DELAY
-        : sharedStartTime(ctx, sharedStartAt, barSeconds)
+        : sharedStartTime(ctx, sharedStartAt)
+      // Joining a performance already under way: pulses before now + START_DELAY are skipped (silently fast-forwarded
+      // like a resync), so the first sound is on time and lands on the right section, bar and beat.
+      this.skipBefore = startTime < ctx.currentTime + START_DELAY ? ctx.currentTime + START_DELAY : -Infinity
       this.sequencer = createSequencer(this.currentSettings(), startTime)
       this.sequenceEnded = false
       this.lastPulse = null
@@ -777,7 +777,7 @@ export class MetronomeEngine {
       // Resync after the main thread was frozen (suspended tab, debugger, long GC) while audio time kept running:
       // instead of firing a burst of stale pulses, fast-forward through them silently. The sequencer keeps
       // counting, so the beat grid, program position and practice tempo stay where they would have been.
-      if (pulse.time < now - STALE_AFTER) continue
+      if (pulse.time < now - STALE_AFTER || pulse.time < this.skipBefore) continue
       this.announce(pulse, settings)
       this.playPulse(pulse, settings)
       this.queue.push(pulse)

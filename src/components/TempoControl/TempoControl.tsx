@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { MAX_BPM, MAX_TEMPO_PERCENT, MIN_BPM, MIN_TEMPO_PERCENT, TEMPO_PERCENT_STEP } from '../../core/constants'
 import { tempoMarking } from '../../core/meter'
-import { clampTempoPercent, DEFAULT_BPM, DEFAULT_TEMPO_PERCENT, playedBpm, withBpm } from '../../core/settings'
+import {
+  clampTempoPercent,
+  DEFAULT_BPM,
+  DEFAULT_TEMPO_PERCENT,
+  playedBpm,
+  shownTempo,
+  startSectionTempo,
+  withShownTempo,
+} from '../../core/settings'
 import type { Settings } from '../../core/types'
 import type { SettingsUpdater } from '../../state/useSettings'
 import { MinusIcon, PlusIcon, TrendDownIcon, TrendUpIcon } from '../icons/icons'
@@ -15,6 +23,11 @@ interface TempoControlProps {
   playingBpm: number | null
   /** Tempo of the pulse sounding now before the percentage; null when not playing. */
   playingBaseBpm: number | null
+  /**
+   * The section playing now when it has its own tempo (program mode, speed trainer off): the readout, the buttons and
+   * the slider show and edit its tempo instead of the main one. Null otherwise.
+   */
+  tempoSectionId: string | null
 }
 
 /** Ruler numbers every 10 % (50, 60 … 120), so a value like 70 can be found at a glance. */
@@ -120,25 +133,32 @@ function HoldButton({ onStep, disabled, label, className, children }: HoldButton
   )
 }
 
-export function TempoControl({ settings, onChange, playingBpm, playingBaseBpm }: TempoControlProps) {
-  const { bpm, tempoPercent, practice, program, sections } = settings
+export function TempoControl({ settings, onChange, playingBpm, playingBaseBpm, tempoSectionId }: TempoControlProps) {
+  const { bpm, tempoPercent, practice, sections } = settings
   const [draft, setDraft] = useState<string | null>(null)
   // Escape blurs the field too; this tells the blur handler to discard the draft instead of committing it.
   const cancelEdit = useRef(false)
 
-  const setBpm = (next: number) => onChange((prev) => withBpm(prev, next))
-  const nudge = (delta: number) => () => onChange((prev) => withBpm(prev, prev.bpm + delta))
+  // The playing section with its own tempo, if any: then its tempo is what the readout shows and every control edits.
+  const sectionIndex = tempoSectionId === null ? -1 : sections.findIndex((s) => s.id === tempoSectionId)
+  const tempoSection = sectionIndex >= 0 && sections[sectionIndex].tempo !== null ? sections[sectionIndex] : null
+  const sectionName = tempoSection ? tempoSection.name.trim() || `Section ${sectionIndex + 1}` : null
+  const editedId = tempoSection?.id ?? null
+  const value = tempoSection?.tempo ?? bpm
+
+  const setBpm = (next: number) => onChange((prev) => withShownTempo(prev, editedId, next))
+  const nudge = (delta: number) => () =>
+    onChange((prev) => withShownTempo(prev, editedId, shownTempo(prev, editedId) + delta))
   const setPercent = (next: number) => onChange((prev) => ({ ...prev, tempoPercent: clampTempoPercent(next) }))
 
-  // While stopped, show what Start would play: the speed trainer and a program's first section tempo win over bpm.
-  const firstSectionTempo = program.enabled ? sections[0]?.tempo ?? null : null
-  const startBase = practice.enabled ? practice.startBpm : firstSectionTempo ?? bpm
+  // While stopped, show what Start would play: the speed trainer and the start section's own tempo win over bpm.
+  const startBase = practice.enabled ? practice.startBpm : (startSectionTempo(settings) ?? bpm)
   // The speed trainer plays its tempo as set; the percentage only scales the other tempos.
   const actual = playingBpm ?? playedBpm(startBase, tempoPercent, practice.enabled)
   // While the speed trainer plays, the big readout shows its current tempo; buttons and slider still set the main
   // tempo (which is the trainer's target).
   const trainerPlaying = practice.enabled && playingBpm !== null
-  const shown = trainerPlaying ? Math.round(actual) : bpm
+  const shown = trainerPlaying ? Math.round(actual) : value
   // With the trainer on, its badge takes the notes row instead of "Plays at" (the readout already shows its tempo).
   const differs = !practice.enabled && Math.abs(actual - shown) >= 0.05
 
@@ -146,13 +166,13 @@ export function TempoControl({ settings, onChange, playingBpm, playingBaseBpm }:
   let reason: string | null = null
   if (differs) {
     const parts: string[] = []
-    if (base !== bpm) parts.push('section tempo')
+    if (base !== value) parts.push('section tempo')
     if (tempoPercent !== 100) parts.push(`${tempoPercent}%`)
     reason = parts.length > 0 ? parts.join(' · ') : null
   }
 
   const notes =
-    practice.enabled || differs ? (
+    practice.enabled || differs || sectionName !== null ? (
       <div className="tempo-control__notes">
         {practice.enabled && (
           <Badge tone="warning" title="The speed trainer sets the tempo while it is on. Its target is the main tempo.">
@@ -160,6 +180,14 @@ export function TempoControl({ settings, onChange, playingBpm, playingBaseBpm }:
             <span className="tempo-control__badge-text">
               Trainer {practice.startBpm} → {practice.targetBpm}
             </span>
+          </Badge>
+        )}
+        {sectionName !== null && (
+          <Badge
+            tone="neutral"
+            title={`${sectionName} is playing at its own tempo: these controls change it. The main tempo is ${bpm} BPM.`}
+          >
+            <span className="tempo-control__badge-text">{sectionName} tempo</span>
           </Badge>
         )}
         {differs && (
@@ -215,7 +243,7 @@ export function TempoControl({ settings, onChange, playingBpm, playingBaseBpm }:
     }
     e.preventDefault()
     setDraft(null)
-    setBpm(bpm + delta)
+    setBpm(value + delta)
   }
 
   return (
@@ -226,14 +254,14 @@ export function TempoControl({ settings, onChange, playingBpm, playingBaseBpm }:
           <HoldButton
             className="tempo-control__step tempo-control__step--round"
             label="Tempo −1 BPM"
-            disabled={bpm <= MIN_BPM}
+            disabled={value <= MIN_BPM}
             onStep={nudge(-1)}
           >
             <MinusIcon size={20} />
           </HoldButton>
 
           <div className="tempo-control__readout">
-            <span className="tempo-control__marking">{trainerPlaying ? 'Speed trainer' : tempoMarking(bpm)}</span>
+            <span className="tempo-control__marking">{trainerPlaying ? 'Speed trainer' : tempoMarking(value)}</span>
             <input
               type="text"
               role="spinbutton"
@@ -247,8 +275,18 @@ export function TempoControl({ settings, onChange, playingBpm, playingBaseBpm }:
               aria-valuenow={shown}
               aria-valuemin={MIN_BPM}
               aria-valuemax={MAX_BPM}
-              aria-valuetext={trainerPlaying ? `${shown} BPM, speed trainer` : `${bpm} BPM, ${tempoMarking(bpm)}`}
-              title={trainerPlaying ? 'Speed trainer tempo. Type to set the target tempo' : 'Click to type a tempo'}
+              aria-valuetext={
+                trainerPlaying
+                  ? `${shown} BPM, speed trainer`
+                  : `${value} BPM, ${tempoMarking(value)}${sectionName !== null ? `, ${sectionName} tempo` : ''}`
+              }
+              title={
+                trainerPlaying
+                  ? 'Speed trainer tempo. Type to set the target tempo'
+                  : sectionName !== null
+                    ? `Click to type the tempo of ${sectionName}`
+                    : 'Click to type a tempo'
+              }
               value={draft ?? String(shown)}
               onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => setDraft(e.currentTarget.value)}
@@ -266,7 +304,7 @@ export function TempoControl({ settings, onChange, playingBpm, playingBaseBpm }:
           <HoldButton
             className="tempo-control__step tempo-control__step--round"
             label="Tempo +1 BPM"
-            disabled={bpm >= MAX_BPM}
+            disabled={value >= MAX_BPM}
             onStep={nudge(1)}
           >
             <PlusIcon size={20} />
@@ -274,7 +312,7 @@ export function TempoControl({ settings, onChange, playingBpm, playingBaseBpm }:
         </div>
 
         <div className="tempo-control__slider-row">
-          <HoldButton className="tempo-control__step" label="Tempo −5 BPM" disabled={bpm <= MIN_BPM} onStep={nudge(-5)}>
+          <HoldButton className="tempo-control__step" label="Tempo −5 BPM" disabled={value <= MIN_BPM} onStep={nudge(-5)}>
             −5
           </HoldButton>
           <Slider
@@ -282,7 +320,7 @@ export function TempoControl({ settings, onChange, playingBpm, playingBaseBpm }:
             label="Tempo"
             hideLabel
             showValue={false}
-            value={bpm}
+            value={value}
             min={MIN_BPM}
             max={MAX_BPM}
             marks={SLIDER_MARKS}
@@ -290,7 +328,7 @@ export function TempoControl({ settings, onChange, playingBpm, playingBaseBpm }:
             format={(v) => `${v} BPM`}
             onChange={setBpm}
           />
-          <HoldButton className="tempo-control__step" label="Tempo +5 BPM" disabled={bpm >= MAX_BPM} onStep={nudge(5)}>
+          <HoldButton className="tempo-control__step" label="Tempo +5 BPM" disabled={value >= MAX_BPM} onStep={nudge(5)}>
             +5
           </HoldButton>
         </div>

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import {
+  getSubdivision,
   MAX_BPM,
   MAX_SECTION_BARS,
   MAX_SECTION_PARTS,
@@ -11,6 +12,8 @@ import {
   beatSeconds,
   clampBpm,
   clearPicks,
+  copyName,
+  copySection,
   createPart,
   createSection,
   editedPart,
@@ -18,7 +21,9 @@ import {
   findPart,
   loopRange,
   makeId,
+  ownTempo,
   pickAll,
+  pickOnly,
   pickRange,
   sectionBars,
   selectPart,
@@ -39,6 +44,7 @@ import {
   XIcon,
 } from '../icons/icons'
 import type { PanelProps } from '../panelTypes'
+import { RhythmNotation } from '../RhythmNotation/RhythmNotation'
 import { Button, Panel, Stepper, Toggle } from '../ui/ui'
 import { ImportPreview } from './ImportPreview'
 import { ProgramQuickEntry } from './ProgramQuickEntry'
@@ -57,6 +63,8 @@ const PLACEHOLDER_SECTION: Section = {
 }
 /** Parts drawn in a matrix cell; longer sections end in "…". */
 const CELL_PARTS = 3
+/** The names Add gives new sections ("Section 4"); a copy of such a section gets the next one, not "(2)". */
+const DEFAULT_SECTION_NAME = /^Section \d+$/
 
 function sectionLabel(section: Section, index: number): string {
   return section.name.trim() || `Section ${index + 1}`
@@ -174,11 +182,10 @@ export function ProgramPanel({
 
   const { playback } = metronome
   const pulse = playback.status === 'playing' ? playback.pulse : null
-  // Program mode plays the sections; outside it the selected section loops (and the free rhythm plays when none is).
-  const playingIndex = pulse && (program.enabled || selected) ? pulse.sectionIndex : -1
-
-  // Sections picked together (Ctrl/Shift+click): only those play, looping.
+  // Sections marked "play only these" (double-click, Shift+click, Ctrl+click): only those play; Loop decides repeating.
   const loop = loopRange(settings)
+  // The section of the pulse heard now (it names it; none while the free rhythm plays).
+  const playingIndex = pulse && pulse.sectionId !== null ? sections.findIndex((s) => s.id === pulse.sectionId) : -1
   const loopLabel = describeRuns(loop)
 
   const totalBars = sections.reduce((sum, s) => sum + sectionBars(s), 0)
@@ -229,16 +236,20 @@ export function ProgramPanel({
   }
 
   /** A new section from the rhythm being edited (signature, accents and subdivision from the quick controls), selected. */
+  /** With a section selected, appends a copy of it; otherwise a new section with the rhythm set above. */
   function add() {
     if (!canAdd) return
-    const { beatsPerBar, beatUnit, beats, subdivision } = editedPart(settings)
-    const section = createSection({
-      name: `Section ${sections.length + 1}`,
-      beatsPerBar,
-      beatUnit,
-      beats: [...beats],
-      subdivision,
-    })
+    const nextName = `Section ${sections.length + 1}`
+    let section: Section
+    if (editing) {
+      // A default name ("Section 2") gets the next default one; a real name is numbered ("Verse (2)").
+      const name = editing.name.trim()
+      const plain = name === '' || DEFAULT_SECTION_NAME.test(name)
+      section = copySection(editing, plain ? nextName : copyName(name, sections.map((s) => s.name)))
+    } else {
+      const { beatsPerBar, beatUnit, beats, subdivision } = editedPart(settings)
+      section = createSection({ name: nextName, beatsPerBar, beatUnit, beats: [...beats], subdivision })
+    }
     onChange((prev) =>
       prev.sections.length >= MAX_SECTIONS
         ? prev
@@ -248,29 +259,29 @@ export function ProgramPanel({
           ),
     )
     focusRequest.current = { id: elId(section.id, 'name'), select: true }
-    setStatus(`Added ${section.name}.`)
+    setStatus(editing ? `Added ${section.name}, a copy of ${sectionLabel(editing, editIndex)}.` : `Added ${section.name}.`)
   }
 
   /**
-   * Clicking a section selects it (the quick controls then edit it); clicking the selected one selects none. While
-   * several are picked, a plain click selects that one alone.
+   * Clicking a section selects it: the quick controls edit it and, in program mode, playback starts there. Clicking
+   * the selected one selects none. The "play only" marks are not touched.
    */
   function toggleSelect(section: Section, index: number) {
-    const deselect = settings.selected?.section === section.id && loop.length === 0
+    const deselect = settings.selected?.section === section.id
     onChange((prev) => {
       const at = prev.sections.findIndex((s) => s.id === section.id)
       if (at < 0) return prev
-      if (loopRange(prev).length > 0) return selectSection(prev, at)
       return prev.selected?.section === section.id ? selectPart(prev, null) : selectSection(prev, at)
     })
-    setStatus(deselect ? 'No section selected: the controls edit the free rhythm.' : `Editing ${sectionLabel(section, index)}.`)
+    if (deselect) setStatus('No section selected: the controls edit the free rhythm.')
+    else setStatus(`${program.enabled && loop.length === 0 ? 'The program starts at' : 'Editing'} ${sectionLabel(section, index)}.`)
   }
 
   /** Announces what plays after the picks changed. */
   function announcePicks(next: Settings) {
     const picked = loopRange(next)
     const edited = findPart(next, next.selected)
-    if (picked.length > 0) setStatus(`Looping sections ${describeRuns(picked)}.`)
+    if (picked.length > 0) setStatus(`Playing only ${describeRuns(picked)}${next.program.loop ? ', looping' : ', once'}.`)
     else if (edited) setStatus(`Editing ${sectionLabel(edited.section, edited.sectionIndex)}.`)
     else setStatus('No section selected: the controls edit the free rhythm.')
   }
@@ -389,7 +400,7 @@ export function ProgramPanel({
         <>
           <span className="tabular">{summary}</span>
           {!program.enabled && <span> · off</span>}
-          {loop.length > 0 && <span className="program-panel__loop-note"> · looping {loopLabel}</span>}
+          {loop.length > 0 && <span className="program-panel__loop-note"> · only {loopLabel}</span>}
           {settings.practice.enabled && (
             <span
               className="program-panel__warn"
@@ -480,7 +491,7 @@ export function ProgramPanel({
                 title="Play every section again (Esc on a section)"
                 onClick={playAll}
               >
-                Loop {loopLabel}
+                Only {loopLabel}
               </Button>
             )}
             <Button
@@ -503,7 +514,7 @@ export function ProgramPanel({
 
           <ol
             className={['program-panel__matrix', sectionDrag.from !== null && 'is-sorting'].filter(Boolean).join(' ')}
-            aria-label="Sections (drag to reorder, Alt+arrow keys move the focused one; Ctrl+click, Shift+click or Shift+arrow keys pick several to loop, Ctrl+A picks all, Escape plays all again)"
+            aria-label="Sections (click to select, which is where the program starts; double-click or Shift+click plays only that one, Ctrl+click adds more; drag or Alt+arrow keys reorder; Shift+arrow keys pick a range, Ctrl+A picks all, Escape plays all again)"
             aria-multiselectable="true"
           >
             {sections.map((section, index) => {
@@ -512,10 +523,15 @@ export function ProgramPanel({
               const isPicked = loop.includes(index)
               const isPlaying = index === playingIndex
               const total = sectionBars(section)
+              // Only a tempo that differs from the main one is worth a mark.
+              const own = ownTempo(section, settings.bpm)
               const bar =
                 isPlaying && pulse && pulse.sectionBars !== null && !pulse.countIn ? pulse.sectionBar + 1 : null
               const shown = section.parts.slice(0, CELL_PARTS)
               const meters = shown.map(meterOf).join(' + ') + (section.parts.length > CELL_PARTS ? ' …' : '')
+              // Subdivisions other than beats only, once each (any part): a note glyph after the meter.
+              const subdivisions = [...new Set(section.parts.map((p) => p.subdivision))].filter((id) => id !== 'quarter')
+              const subdivisionNames = subdivisions.map((id) => getSubdivision(id).label.toLowerCase()).join(' and ')
               return (
                 <li
                   key={section.id}
@@ -536,11 +552,11 @@ export function ProgramPanel({
                     aria-pressed={isActive || isPicked}
                     aria-current={isPlaying ? 'step' : undefined}
                     aria-label={`${index + 1}. ${label}: ${describeParts(section)}, ${plural(total, 'bar')}${
-                      section.tempo !== null ? `, ${section.tempo} BPM` : ''
-                    }${isPicked ? ', in the loop' : ''}${isPlaying ? ', playing' : ''}`}
+                      subdivisionNames !== '' ? `, ${subdivisionNames}` : ''
+                    }${own !== null ? `, ${own} BPM` : ''}${isPicked ? ', played only' : ''}${isPlaying ? ', playing' : ''}`}
                     title={
-                      (isActive && loop.length === 0 ? 'Click to stop editing this section' : 'Click to edit, drag to reorder') +
-                      '. Ctrl+click or Shift+click: pick several to loop them'
+                      (isActive ? 'Click to deselect' : program.enabled ? 'Click to start the program here and edit' : 'Click to edit') +
+                      '. Double-click or Shift+click: play only this section. Ctrl+click: add or remove it. Drag to reorder'
                     }
                     onMouseDown={(e) => {
                       // Shift+click would otherwise select the text of the cells in between.
@@ -549,8 +565,9 @@ export function ProgramPanel({
                     onClick={(e) => {
                       if (sectionDrag.consumeClick()) return
                       if (e.ctrlKey || e.metaKey) changePicks((prev) => togglePick(prev, index))
-                      else if (e.shiftKey) changePicks((prev) => pickRange(prev, index))
-                      else toggleSelect(section, index)
+                      // The second click of a double-click (its first already toggled the selection) or Shift+click.
+                      else if (e.shiftKey || e.detail === 2) changePicks((prev) => pickOnly(prev, index))
+                      else if (e.detail < 2) toggleSelect(section, index)
                     }}
                     onKeyDown={(e) => {
                       const delta = moveKey(e)
@@ -586,19 +603,28 @@ export function ProgramPanel({
                       <span className="program-panel__cell-name">{label}</span>
                     </span>
                     {sections.length > 1 && <GripIcon size={14} className="program-panel__grip" />}
-                    <span className="program-panel__cell-line" aria-hidden="true">
+                    <span className="program-panel__cell-line program-panel__cell-line--meter" aria-hidden="true">
                       <span
                         className={`program-panel__cell-meter tabular${section.parts.length > 1 ? ' is-multi' : ''}`}
                       >
                         {meters}
                       </span>
+                      {subdivisions.length > 0 && (
+                        <span className="program-panel__cell-subs">
+                          {subdivisions.map((id) => (
+                            <span key={id} title={getSubdivision(id).label}>
+                              <RhythmNotation subdivision={id} height={16} />
+                            </span>
+                          ))}
+                        </span>
+                      )}
                     </span>
                     <span className="program-panel__cell-info tabular" aria-hidden="true">
                       {section.repeats > 1 && (
                         <span className="program-panel__repeat tabular">×{section.repeats}</span>
                       )}
                       {isPlaying && pulse?.countIn ? 'count-in' : bar !== null ? `bar ${bar}/${total}` : plural(total, 'bar')}
-                      {section.tempo !== null && ` @${section.tempo}`}
+                      {own !== null && ` @${own}`}
                     </span>
                     <span className="program-panel__cell-beats" aria-hidden="true">
                       {shown.map((part, p) => (
@@ -637,11 +663,15 @@ export function ProgramPanel({
                 id={elId('program', 'add')}
                 className="program-panel__cell program-panel__cell--add"
                 disabled={!canAdd}
-                title="Add a section with the rhythm set above"
+                title={
+                  editing
+                    ? `Add a copy of ${sectionLabel(editing, editIndex)} at the end`
+                    : 'Add a section with the rhythm set above'
+                }
                 onClick={add}
               >
                 <PlusIcon size={16} />
-                {canAdd ? 'Add' : `Max ${MAX_SECTIONS}`}
+                {canAdd ? (editing ? 'Add copy' : 'Add') : `Max ${MAX_SECTIONS}`}
               </button>
             </li>
           </ol>
@@ -700,19 +730,16 @@ export function ProgramPanel({
                 </span>
                 <span
                   className="program-panel__tempo"
-                  title={shown.tempo !== null ? undefined : `Uses the main tempo (${settings.bpm} BPM)`}
+                  title={
+                    shown.tempo === null
+                      ? `Follows the main tempo (${clampBpm(settings.bpm)} BPM) until you change it`
+                      : 'Tempo of this section'
+                  }
                 >
-                  <Toggle
-                    size="sm"
-                    label="Tempo"
-                    checked={shown.tempo !== null}
-                    onChange={(on) =>
-                      onChange((prev) =>
-                        updateSection(prev, shown.id, (s) => ({ ...s, tempo: on ? clampBpm(prev.bpm) : null })),
-                      )
-                    }
-                  />
-                  {/* Always there (greyed out with the main tempo when off), so switching it on moves nothing. */}
+                  <span className="program-panel__field-label" aria-hidden="true">
+                    Tempo
+                  </span>
+                  {/* Starts at the main tempo; any change gives the section its own tempo. */}
                   <Stepper
                     hideLabel
                     size="sm"
@@ -721,7 +748,6 @@ export function ProgramPanel({
                     value={shown.tempo ?? clampBpm(settings.bpm)}
                     min={MIN_BPM}
                     max={MAX_BPM}
-                    disabled={shown.tempo === null}
                     onChange={(tempo) => onChange((prev) => updateSection(prev, shown.id, (s) => ({ ...s, tempo })))}
                   />
                 </span>

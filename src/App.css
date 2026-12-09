@@ -284,6 +284,14 @@
   text-overflow: ellipsis;
 }
 
+/* Unsaved changes: right after the name (which may truncate), never cut off itself. */
+.app__active-preset-dirty {
+  flex: none;
+  margin-inline-start: -5px;
+  color: var(--accent);
+  font-weight: var(--fw-bold);
+}
+
 @media (max-width: 599px) {
   .app__active-preset-label {
     display: none;
@@ -481,6 +489,11 @@
   box-shadow: var(--shadow-lg);
   font-size: var(--fs-sm);
   transform: translateX(-50%);
+}
+
+/* Room hints reuse the undo toast's look, without its countdown. */
+.app__notice {
+  padding-block: var(--space-1);
 }
 
 .app__undo-text {

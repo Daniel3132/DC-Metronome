@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { getSubdivision, SUBDIVISIONS } from '../../core/constants'
 import type { SubdivisionId } from '../../core/types'
 import { ChevronDownIcon } from '../icons/icons'
@@ -18,14 +19,35 @@ interface SubdivisionPickerProps {
 /** Options per row in the popup; arrow up/down move by a row. */
 const COLUMNS = 3
 
+/** Space between the trigger and the popup, and the least space kept to the window edges (px). */
+const GAP = 4
+const EDGE = 8
+
+/**
+ * Where the popup goes (fixed, in window coordinates): below the trigger, or above when the window has no room under
+ * it; left-aligned with it, or right-aligned when it would run past the right edge; always inside the window.
+ */
+function popupPosition(trigger: DOMRect, width: number, height: number): CSSProperties {
+  const fitsBelow = trigger.bottom + GAP + height + EDGE <= window.innerHeight
+  const fitsAbove = trigger.top - GAP - height >= EDGE
+  const top = fitsBelow || !fitsAbove ? trigger.bottom + GAP : trigger.top - GAP - height
+  const alignEnd = trigger.left + width > window.innerWidth - EDGE
+  const left = alignEnd ? trigger.right - width : trigger.left
+  return {
+    top: Math.max(EDGE, Math.min(top, window.innerHeight - height - EDGE)),
+    left: Math.max(EDGE, Math.min(left, window.innerWidth - width - EDGE)),
+  }
+}
+
 /**
  * Compact subdivision picker: a select-like button showing the current rhythm in notation, opening a grid of all
- * subdivisions (notation + name). The popup opens below, or above when the window has no room under the trigger.
+ * subdivisions (notation + name). The popup floats over everything (rendered in the page body, so no box around the
+ * picker can clip or cover it) and takes no space: below the trigger, or above when the window has no room under it.
  */
 export function SubdivisionPicker({ value, onChange, className, label = 'Subdivision', hideLabel = false }: SubdivisionPickerProps) {
   const [open, setOpen] = useState(false)
-  const [alignEnd, setAlignEnd] = useState(false)
-  const [openUp, setOpenUp] = useState(false)
+  // Null until measured: the first render is laid out transparent, then placed before it is painted.
+  const [position, setPosition] = useState<CSSProperties | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -35,28 +57,40 @@ export function SubdivisionPicker({ value, onChange, className, label = 'Subdivi
 
   function close(refocus: boolean) {
     setOpen(false)
+    setPosition(null)
     if (refocus) trigger.current?.focus()
   }
 
-  // Close on a press outside; the trigger toggles itself.
+  // Close on a press outside the picker and its popup; the trigger toggles itself.
   useEffect(() => {
     if (!open) return
     const onPointerDown = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false)
+      const target = e.target as Node
+      if (root.current?.contains(target) || list.current?.contains(target)) return
+      setOpen(false)
+      setPosition(null)
     }
     document.addEventListener('pointerdown', onPointerDown)
     return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [open])
 
-  // Keep the popup on screen (flip above the trigger or to its right edge) and focus the selected rhythm.
+  // Place the popup next to the trigger, follow it while the page scrolls or resizes, and focus the selected rhythm.
   useLayoutEffect(() => {
     if (!open) return
-    const box = list.current
-    const rect = trigger.current?.getBoundingClientRect()
-    if (!box || !rect) return
-    setAlignEnd(rect.left + box.offsetWidth > window.innerWidth - 8)
-    setOpenUp(rect.bottom + box.offsetHeight + 8 > window.innerHeight && rect.top > box.offsetHeight + 8)
-    box.querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
+    const place = () => {
+      const box = list.current
+      const rect = trigger.current?.getBoundingClientRect()
+      if (box && rect) setPosition(popupPosition(rect, box.offsetWidth, box.offsetHeight))
+    }
+    place()
+    list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
+    window.addEventListener('resize', place)
+    // Capture: any scrolling ancestor moves the trigger.
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
   }, [open])
 
   function pick(id: SubdivisionId) {
@@ -91,7 +125,8 @@ export function SubdivisionPicker({ value, onChange, className, label = 'Subdivi
         close(true)
         return
       case 'Tab':
-        setOpen(false)
+        // The popup lives at the end of the page: back on the trigger first, so Tab goes on from there.
+        close(true)
         return
       default:
         return
@@ -115,7 +150,7 @@ export function SubdivisionPicker({ value, onChange, className, label = 'Subdivi
         aria-controls={open ? listId : undefined}
         aria-label={`Subdivision: ${current.label}`}
         title={current.label}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => (open ? close(false) : setOpen(true))}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault()
@@ -127,34 +162,38 @@ export function SubdivisionPicker({ value, onChange, className, label = 'Subdivi
         <ChevronDownIcon className="subdivision-picker__chevron" size={18} />
       </button>
 
-      {open && (
-        <div
-          ref={list}
-          id={listId}
-          role="listbox"
-          aria-labelledby={labelId}
-          className={['subdivision-picker__list', alignEnd && 'is-end', openUp && 'is-up'].filter(Boolean).join(' ')}
-        >
-          {SUBDIVISIONS.map((sub, index) => {
-            const selected = sub.id === value
-            return (
-              <button
-                key={sub.id}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                tabIndex={selected ? 0 : -1}
-                className="subdivision-picker__option"
-                onClick={() => pick(sub.id)}
-                onKeyDown={(e) => onOptionKeyDown(e, index)}
-              >
-                <RhythmNotation subdivision={sub.id} height={26} />
-                <span className="subdivision-picker__name">{sub.label}</span>
-              </button>
-            )
-          })}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={list}
+            id={listId}
+            role="listbox"
+            aria-labelledby={labelId}
+            className="subdivision-picker__list"
+            // Transparent, not hidden, until placed: hidden elements cannot take the focus given to the selected rhythm.
+            style={position ?? { top: 0, left: 0, opacity: 0 }}
+          >
+            {SUBDIVISIONS.map((sub, index) => {
+              const selected = sub.id === value
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={selected ? 0 : -1}
+                  className="subdivision-picker__option"
+                  onClick={() => pick(sub.id)}
+                  onKeyDown={(e) => onOptionKeyDown(e, index)}
+                >
+                  <RhythmNotation subdivision={sub.id} height={26} />
+                  <span className="subdivision-picker__name">{sub.label}</span>
+                </button>
+              )
+            })}
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }

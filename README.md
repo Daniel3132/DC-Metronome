@@ -4,13 +4,13 @@ A practice metronome for the browser. Its clicks are scheduled on the Web Audio 
 
 ## Features
 
-- **Tempo** from 60 to 300 BPM: type it, drag the slider, use the ±1 and ±5 buttons (they repeat while held), or use the arrow keys. The Italian tempo marking (Adagio, Allegro …) is shown above the number.
+- **Tempo** from 60 to 300 BPM: type it, drag the slider, use the ±1 and ±5 buttons (they repeat while held), or use the arrow keys. The Italian tempo marking (Adagio, Allegro …) is shown above the number. While a program section with its own tempo plays, the number shows that tempo (a badge names the section) and all of these, tap tempo included, change that section's tempo.
 - **Tap tempo**: the Tap button or the `T` key. A long pause starts a new measurement.
 - **Speed percentage** (50–120 %): practise at a fraction of the set tempo without losing it. It does not apply to the speed trainer, which always plays its own tempos.
 - **Time signatures**: 1–16 beats over 2, 4, 8 or 16, with grouping chips for odd meters (2+2+3 …). The tempo always counts quarter notes, so 3/8 plays twice as fast as 3/4 at the same BPM (and 2/2 half as fast as 2/4).
 - **Subdivisions**: eighths, triplets, sixteenths, quintuplets, sextuplets, swing, gallop, reverse gallop and dotted.
-- **Accents and silent beats**: one-tap accent patterns (Plain = accent on 1 only, or groupings like 3+3, 2+2+3), and a beat pad click cycles it through accent, sub-accent, normal and mute. The sub-accent (beat 4 of 6/8 as 3+3) has its own sound and mixer fader.
-- **Program mode**: a matrix of sections (time signature and bars at a glance), each with its own bars and optional tempo. Signature, accents and subdivision come from the quick controls: picking a section loads its rhythm there, and **Save section** writes your changes back, so editing never changes a section by accident. Outside program mode the rhythm in the quick controls plays. It plays once or loops, and **templates** save and load whole programs (sections and loop).
+- **Accents and silent beats**: one-tap accent patterns (Plain = accent on 1 only, groupings like 3+3, 2+2+3, and Swing = the click on 2 and 4 only, for even meters over 2 or 4), and a beat pad click cycles it through accent, sub-accent, normal and mute. The sub-accent (beat 4 of 6/8 as 3+3) has its own sound and mixer fader.
+- **Program mode**: a matrix of sections (time signature and bars at a glance), each with its own bars and tempo (a section starts at the main tempo; its cell shows `@140` only when its tempo differs from the main one). Signature, accents and subdivision come from the quick controls: picking a section loads its rhythm there, and **Save section** writes your changes back, so editing never changes a section by accident. Outside program mode the rhythm in the quick controls plays. Clicking a section selects it: the controls edit it and, in program mode, the program starts there. **Add** appends a section with the rhythm set in the quick controls, or, with a section selected, **Add copy** appends a copy of it (parts, repeats and tempo; "Verse" → "Verse (2)"). While playing, the beat pads and the signature, accent and subdivision controls always show and edit what is playing, so a change is heard and seen at once. **Double-click** or **Shift+click** a section to play only that one (marked in the secondary colour, the one the controls edit with an accent ring); **Ctrl+click** adds or removes more, **Esc** plays every section again. The program, or the marked sections, play once or loop with the **Loop** switch, and **templates** save and load whole programs (sections and loop).
 - **Program as text**: type a whole program in one line, Emmet style, and press Enter (**Replace**) or **Append**. A live preview shows the result or what is wrong. The pencil button writes the current program as text so you can edit it.
 
   | Text | Makes |
@@ -18,10 +18,13 @@ A practice metronome for the browser. Its clicks are scheduled on the Web Audio 
   | `3/8x3, 4/4x2` | 3 bars of 3/8, then 2 bars of 4/4 |
   | `4/4x8@140` | 8 bars of 4/4 at its own tempo, 140 BPM |
   | `7/8(2+2+3)x4` | 7/8 with accents grouped 2+2+3 (`(7)` = accent on 1 only) |
+  | `4/4(swing)x8` | 8 bars of 4/4 with swing accents: the click on 2 and 4 only |
+  | `4/4~8x8`, `3/4~3` | subdivisions: `~8` eighths, `~3` triplets, `~16`, `~5`, `~6`, `~swing`, `~gallop`, `~rgallop`, `~dotted` (cells show a note mark when it is not beats only) |
+  | `[2/4, 4/4~16]~8x3` | a group's `~` is the default for its parts |
   | `intro:4/4x4, verse:3/4x8` | named sections |
   | `[3/4x2, 4/4]x3` | a group repeated 3 times (groups can nest) |
 
-  Bars default to 1, `*` works like `x`, and commas, semicolons or new lines separate sections. Subdivisions and hand-edited accents have no syntax yet: new sections play beats only.
+  Bars default to 1, `*` works like `x`, and commas, semicolons or new lines separate sections. Without `~` a section plays beats only; hand-edited accents have no syntax yet.
 - **Rest bar (gap trainer)**: e.g. 2 bars played, 1 bar silent.
 - **Speed trainer**: raises or lowers the tempo by a step every N bars, from a start tempo to a target. At the target it holds, restarts, turns around (ping-pong) or stops. A ramp preview shows the whole path.
 - **Sounds**:
@@ -33,7 +36,7 @@ A practice metronome for the browser. Its clicks are scheduled on the Web Audio 
 - **Presets**: save, rename, overwrite, delete, and import or export them as JSON. A preset keeps everything, the program included. There are also 10 factory presets (waltz, 6/8, 7/8, song form …).
 - **Clear stored data**: the button at the bottom of the Presets tab erases settings, presets, templates and uploaded sounds from this browser and restarts with factory defaults.
 - **Visual feedback**: the playing beat lights up on the beat grid, the status bar shows bar, beat, time, section and trainers, and you can turn on a screen flash on every beat.
-- **Shared rooms**: create an invite link or join by room code to share tempo, meter, subdivision, accents and start/stop with other listeners. Each listener keeps local sounds and mixer settings; programs and trainers pause until they leave. Invite-link guests can enable audio from the Room menu. Rooms are temporary and close when everyone leaves.
+- **Shared rooms**: create an invite link or join by room code to share tempo, meter, subdivision, accents, the program (sections, start section, marked sections, loop and count-in) and start/stop with other listeners. The host (whoever created the room) controls them; guests follow and can stop or restart the sound on their own device. Each listener keeps local sounds and mixer settings; trainers pause, and a guest's own program comes back when they leave. Someone joining mid-song comes in at the right section and beat. The Room menu lists who is connected (pick your name there), and offers **Tap to hear the room** when a browser blocked the sound. The creator is the host and can close the room for everyone; otherwise rooms are temporary and end when everyone leaves.
 
 ### Configure shared rooms
 
@@ -67,10 +70,12 @@ The browser uses the public publishable key; never set a secret or legacy servic
 | `A` | Speed trainer on / off |
 | `F` | Screen flash on / off |
 | `[` / `]` | Previous / next section |
-| `1` – `5` | Open a settings tab (`1` = Quick) |
+| `1` – `9` | Open a settings tab by its position (`1` = Quick) |
 | `Esc` | Back to the Quick tab |
+| `Ctrl` + `Z` | Undo (`⌘` + `Z` on a Mac) |
+| `Ctrl` + `Shift` + `Z` or `Ctrl` + `Y` | Redo |
 
-Shortcuts are ignored while you type in a text field or a select, and while Alt or Meta is held (Ctrl only works with the tempo arrows). Sliders, radio groups and tabs keep their own arrow keys. The **Shortcuts** button in the header lists them all.
+Undo covers every change you make (up to 100 steps; a slider drag or a held button is one step), but not selecting sections, marking them "play only" or what a room applies. Shortcuts are ignored while you type in a text field or a select (Ctrl+Z there undoes your typing), and while Alt or Meta is held (Ctrl only works with the tempo arrows and undo/redo). Sliders, radio groups and tabs keep their own arrow keys. The **Shortcuts** button in the header lists them all.
 
 ## Running it
 

@@ -1,14 +1,32 @@
 import { describe, expect, it } from 'vitest'
-import { barMs, bestOffset, clockSample, compareRevision, nextBarTime, parseMessage, parseRoomCode, validCore, type RoomCore } from './room'
+import {
+  acceptsState, applyPresence, barMs, bestOffset, cleanName, clockSample, compareRevision, coreKey, fallbackName, nextBarTime, parseMessage,
+  lockRoomFields, parseRoomCode, playKey, presenceList, roomCore, settingsForRoom, stableJson, validCore, withRoomCore,
+  type PresenceMeta, type RoomCore,
+} from './room'
+import { createDefaultSettings, createSection, playbackSettings, selectSection } from '../core/settings'
 
 const core: RoomCore = {
   bpm: 120,
   tempoPercent: 100,
   rhythm: { beatsPerBar: 4, beatUnit: 4, beats: ['accent', 'normal', 'normal', 'normal'], subdivision: 'quarter' },
+  sections: [],
+  selected: null,
+  loopSections: [],
+  program: { enabled: false, loop: true, countIn: false },
+}
+
+/** A host with a two-section program. */
+function hostSettings() {
+  const sections = [
+    createSection({ name: 'Verse', beatsPerBar: 3, beatUnit: 4, bars: 4, tempo: 90 }),
+    createSection({ name: 'Chorus', beatsPerBar: 7, beatUnit: 8, bars: 2, repeats: 2 }),
+  ]
+  return { ...createDefaultSettings(), sections, program: { enabled: true, loop: false, countIn: true } }
 }
 
 const state = {
-  kind: 'state', actor: 'a', revision: 3, writer: 'a', source: 'a', core, playing: true, startsAt: 1_000,
+  kind: 'state', actor: 'a', revision: 3, writer: 'a', source: 'a', host: 'h', core, playing: true, startsAt: 1_000,
 }
 
 describe('barMs / nextBarTime', () => {
@@ -86,6 +104,7 @@ describe('parseMessage', () => {
     expect(parseMessage(state)).not.toBeNull()
     expect(parseMessage({ ...state, playing: false, startsAt: null })).not.toBeNull()
     expect(parseMessage({ kind: 'request-state', actor: 'b' })).not.toBeNull()
+    expect(parseMessage({ kind: 'close', actor: 'h' })).not.toBeNull()
     expect(parseMessage({ kind: 'clock-probe', actor: 'b', probeId: 'p', sentAt: 1 })).not.toBeNull()
     expect(parseMessage({ kind: 'clock-reply', actor: 'b', probeId: 'p', sentAt: 1, remoteTime: 2 })).not.toBeNull()
   })
@@ -102,9 +121,168 @@ describe('parseMessage', () => {
     expect(parseMessage({ ...state, revision: 1.5 })).toBeNull()
     expect(parseMessage({ ...state, writer: undefined })).toBeNull()
     expect(parseMessage({ ...state, source: '' })).toBeNull()
+    expect(parseMessage({ ...state, host: undefined })).toBeNull()
     expect(parseMessage({ ...state, startsAt: null })).toBeNull()
     expect(parseMessage({ ...state, startsAt: Number.NaN })).toBeNull()
     expect(parseMessage({ ...state, core: { ...core, tempoPercent: 10 } })).toBeNull()
     expect(parseMessage({ kind: 'clock-reply', actor: 'b', probeId: 'p', sentAt: 1 })).toBeNull()
+  })
+})
+
+describe('names', () => {
+  it('cleans display names', () => {
+    expect(cleanName('  Ana   María  ')).toBe('Ana María')
+    expect(cleanName('x'.repeat(40))).toHaveLength(24)
+    expect(cleanName(42)).toBe('')
+  })
+
+  it('names a peer without a name after its id', () => {
+    expect(fallbackName('3f2a9c-...')).toBe('Guest 3F2A')
+  })
+})
+
+describe('presence', () => {
+  it('applies a full state, then joins and leaves matched by phx_ref', () => {
+    const presence = new Map<string, PresenceMeta[]>()
+    applyPresence(presence, 'presence_state', { a: { metas: [{ phx_ref: '1', name: 'Ana' }] }, b: { metas: [{ phx_ref: '2' }] } })
+    expect(presenceList(presence)).toEqual([{ actor: 'a', name: 'Ana' }, { actor: 'b', name: fallbackName('b') }])
+
+    // Renaming re-tracks: the new meta joins before the old one leaves; the newest wins meanwhile.
+    applyPresence(presence, 'presence_diff', { joins: { a: { metas: [{ phx_ref: '3', name: 'Ana B' }] } }, leaves: {} })
+    expect(presenceList(presence)[0]).toEqual({ actor: 'a', name: 'Ana B' })
+    applyPresence(presence, 'presence_diff', { joins: {}, leaves: { a: { metas: [{ phx_ref: '1' }] }, b: { metas: [{ phx_ref: '2' }] } } })
+    expect(presenceList(presence)).toEqual([{ actor: 'a', name: 'Ana B' }])
+  })
+
+  it('ignores malformed payloads', () => {
+    const presence = new Map<string, PresenceMeta[]>()
+    applyPresence(presence, 'presence_state', null)
+    applyPresence(presence, 'presence_state', { a: { metas: 'nope' } })
+    expect(presenceList(presence)).toEqual([])
+  })
+})
+
+describe('core key order (Supabase re-sorts JSON keys)', () => {
+  // The relay sorts object keys alphabetically (seen in a live test); deeply nested sections too.
+  const relayed = JSON.parse(stableJson(roomCore(hostSettings())))
+
+  it('compares cores regardless of key order, sections included', () => {
+    const original = roomCore(hostSettings())
+    const fromRelay = JSON.parse(stableJson({ ...original, sections: original.sections }))
+    expect(JSON.stringify(fromRelay)).not.toBe(JSON.stringify(original))
+    expect(coreKey(fromRelay)).toBe(coreKey(original))
+  })
+
+  it('stableJson ignores key order and undefined values', () => {
+    expect(stableJson({ b: 1, a: [{ d: 2, c: undefined, e: null }] })).toBe(stableJson({ a: [{ e: null, d: 2 }], b: 1 }))
+  })
+
+  it('parseMessage accepts a relayed program core', () => {
+    expect(parseMessage({ ...state, core: relayed })?.core).toEqual(relayed)
+  })
+})
+
+describe('program sharing', () => {
+  it('a guest ends up playing exactly what the host plays', () => {
+    const host = selectSection(hostSettings(), 1)
+    const guest = withRoomCore(createDefaultSettings(), roomCore(host))
+    expect(playbackSettings(guest)).toEqual(playbackSettings(host))
+  })
+
+  it("a host's signature change reaches what every device plays", () => {
+    const host = hostSettings()
+    const edited = { ...host, sections: host.sections.map((s, i) => (i === 0 ? { ...s, parts: s.parts.map((p) => ({ ...p, beatsPerBar: 5 })) } : s)) }
+    // The guest's engine plays its own settings with the room core overlaid (useMetronome → settingsForRoom).
+    const played = playbackSettings(settingsForRoom(createDefaultSettings(), { ...roomCore(edited), playing: true, startsAt: 0 }))
+    expect(played.sections.find((step) => step.origin?.section === 0)?.beatsPerBar).toBe(5)
+    // Free rhythm too.
+    const free = { ...createDefaultSettings(), current: { ...createDefaultSettings().current, beatsPerBar: 7 } }
+    const playedFree = playbackSettings(settingsForRoom(createDefaultSettings(), { ...roomCore(free), playing: true, startsAt: 0 }))
+    expect(playedFree.sections[0].beatsPerBar).toBe(7)
+  })
+
+  it('the engine plays the room program, trainers off', () => {
+    const host = hostSettings()
+    const guestOwn = { ...createDefaultSettings(), practice: { ...createDefaultSettings().practice, enabled: true } }
+    const played = settingsForRoom(guestOwn, { ...roomCore(host), playing: true, startsAt: 0 })
+    expect(played.sections).toEqual(host.sections)
+    expect(played.program).toEqual(host.program)
+    expect(played.practice.enabled).toBe(false)
+  })
+
+  it('validates the shared program structure', () => {
+    const good = roomCore(hostSettings())
+    expect(validCore(good)).toBe(true)
+    expect(validCore({ ...good, sections: 'nope' })).toBe(false)
+    expect(validCore({ ...good, sections: [{ id: 'x', parts: [] }] })).toBe(false)
+    expect(validCore({ ...good, selected: { section: 1 } })).toBe(false)
+    expect(validCore({ ...good, program: { enabled: 'yes', loop: true, countIn: false } })).toBe(false)
+  })
+
+  it('restarts the room only for changes to what plays', () => {
+    const host = hostSettings()
+    const programOff = { ...host, program: { enabled: false, loop: true, countIn: false } }
+    // Program off: selecting a section only chooses what is edited.
+    expect(playKey(roomCore(selectSection(programOff, 1)))).toBe(playKey(roomCore(programOff)))
+    // Program on: the selection is where the program starts.
+    const on = roomCore(host)
+    expect(playKey(roomCore(selectSection(host, 1)))).not.toBe(playKey(on))
+    // Any tempo change restarts.
+    expect(playKey({ ...on, bpm: on.bpm + 1 })).not.toBe(playKey(on))
+  })
+})
+
+describe('host-only room state', () => {
+  const shared = { revision: 4, writer: 'h', host: 'h' }
+
+  it('takes newer states written by the host', () => {
+    expect(acceptsState({ revision: 5, writer: 'h', host: 'h' }, shared)).toBe(true)
+    expect(acceptsState({ revision: 4, writer: 'h', host: 'h' }, shared)).toBe(false)
+  })
+
+  it('ignores states written by anyone but the host', () => {
+    expect(acceptsState({ revision: 9, writer: 'g', host: 'h' }, shared)).toBe(false)
+    expect(acceptsState({ revision: 9, writer: 'g', host: 'g' }, shared)).toBe(false)
+    expect(acceptsState({ revision: 9, writer: 'h', host: '' }, shared)).toBe(false)
+  })
+
+  it('lets a joining guest (or a reloaded host) learn the room from any copy of the host state', () => {
+    const fresh = { revision: 0, writer: '', host: '' }
+    expect(acceptsState({ revision: 4, writer: 'h', host: 'h' }, fresh)).toBe(true)
+  })
+})
+
+describe('lockRoomFields (guest edits)', () => {
+  const prev = createDefaultSettings()
+
+  it('undoes changes to the program', () => {
+    const next = { ...prev, sections: [], program: { ...prev.program, enabled: !prev.program.enabled } }
+    const result = lockRoomFields(prev, next)
+    expect(result.locked).toBe(true)
+    expect(result.settings.sections).toBe(prev.sections)
+    expect(result.settings.program).toBe(prev.program)
+  })
+
+  it('undoes changes to the tempo and rhythm', () => {
+    const next = { ...prev, bpm: prev.bpm + 10, current: { ...prev.current, beats: prev.current.beats.map(() => 'mute' as const) } }
+    const result = lockRoomFields(prev, next)
+    expect(result.locked).toBe(true)
+    expect(result.settings.bpm).toBe(prev.bpm)
+    expect(result.settings.current).toEqual(prev.current)
+  })
+
+  it('keeps personal settings', () => {
+    const next = { ...prev, mixer: { ...prev.mixer, muted: !prev.mixer.muted } }
+    const result = lockRoomFields(prev, next)
+    expect(result.locked).toBe(false)
+    expect(result.settings).toBe(next)
+  })
+
+  it('keeps the personal part of a mixed change and undoes the rest', () => {
+    const next = { ...prev, tempoPercent: 80, mixer: { ...prev.mixer, muted: !prev.mixer.muted } }
+    const result = lockRoomFields(prev, next)
+    expect(result.locked).toBe(true)
+    expect(result.settings.tempoPercent).toBe(prev.tempoPercent)
+    expect(result.settings.mixer.muted).toBe(!prev.mixer.muted)
   })
 })

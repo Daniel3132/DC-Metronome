@@ -132,3 +132,24 @@ describe('cue', () => {
     expect(roles).toEqual([null, 'accent', 'beat', 'beat'])
   })
 })
+
+describe('section id on pulses', () => {
+  it('names the section of every program pulse, the next one during the count-in', () => {
+    const settings = program({ program: { enabled: true, loop: true, countIn: true } })
+    const [a, b] = settings.sections
+    const bars = downbeats(settings, 5)
+    expect(bars.map((p) => p.sectionId)).toEqual([a.id, a.id, a.id, b.id, b.id])
+  })
+
+  it('names the marked sections when only they play, even with program mode off', () => {
+    const base = program({ program: { enabled: false, loop: true, countIn: false } })
+    const b = base.sections[1]
+    const bars = downbeats({ ...base, loopSections: [b.id] }, 3)
+    expect(bars.map((p) => p.sectionId)).toEqual([b.id, b.id, b.id])
+  })
+
+  it('is null for the free rhythm', () => {
+    const bars = downbeats(program({ program: { enabled: false, loop: true, countIn: false } }), 2)
+    expect(bars.map((p) => p.sectionId)).toEqual([null, null])
+  })
+})

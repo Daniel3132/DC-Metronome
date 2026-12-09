@@ -1,4 +1,4 @@
-import { deleteCustomSoundsDb } from '../audio/customSounds'
+import { deleteDb } from './db'
 import { STORAGE_KEYS } from '../core/constants'
 import { createDefaultSettings, makeId, sanitizeSettings } from '../core/settings'
 import type { Settings } from '../core/types'
@@ -123,8 +123,9 @@ export function saveActivePreset(id: string | null): void {
 
 /**
  * Erase everything the app stored in this browser: settings, presets, UI preferences
- * (localStorage keys starting with "dcmetronome.") and uploaded sounds (IndexedDB). Settings changes made after
- * this are no longer saved, so reload the page right after it to start from factory defaults.
+ * (localStorage keys starting with "dcmetronome.") and the whole IndexedDB database (uploaded sounds and every other
+ * stored file, see db.ts). Settings changes made after this are no longer saved, so reload the page right after it
+ * to start from factory defaults.
  */
 export async function clearStoredData(): Promise<void> {
   cleared = true
@@ -139,5 +140,5 @@ export async function clearStoredData(): Promise<void> {
   } catch {
     // Storage unavailable: nothing was stored there either.
   }
-  await deleteCustomSoundsDb()
+  await deleteDb()
 }

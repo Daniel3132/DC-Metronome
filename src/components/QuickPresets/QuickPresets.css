@@ -75,14 +75,28 @@
 }
 
 .quick-presets__name {
+  display: flex;
+  min-width: 0;
   /* Room for the delete button in the corner. */
   padding-right: 16px;
-  overflow: hidden;
   font-size: 0.9375rem;
   font-weight: var(--fw-semibold);
   line-height: 1.2;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.quick-presets__name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Unsaved changes in the loaded preset: after the name, never cut off by its ellipsis. */
+.quick-presets__dirty {
+  flex: none;
+  margin-inline-start: 1px;
+  color: var(--accent);
+  font-weight: var(--fw-bold);
 }
 
 .quick-presets__meta {
