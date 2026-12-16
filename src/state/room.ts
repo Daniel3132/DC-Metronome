@@ -105,6 +105,10 @@ const SUBDIVISIONS: readonly SubdivisionId[] = [
 const START_LEAD_MS = 1800
 /** A start further ahead than this can only come from a wrong clock estimate: it is pulled in (ms). */
 const MAX_START_AHEAD_MS = START_LEAD_MS + 1200
+/** Until this close to its first click, a start can be moved to a better clock estimate without anyone hearing it (ms). */
+const RESCHEDULE_MARGIN_MS = 250
+/** A better clock estimate reschedules a start only when it moves it by at least this much (ms). */
+const RESCHEDULE_MIN_MS = 2
 /** Local edits are broadcast after this pause, so dragging a slider restarts the room once, not per step (ms). */
 const EDIT_DEBOUNCE_MS = 250
 /** A guest decides "room not found" when no peer answered within this time after joining (ms). */
@@ -236,11 +240,29 @@ export function clockSample(sentAt: number, remoteTime: number, receivedAt: numb
   return { offset: remoteTime - (sentAt + receivedAt) / 2, rtt: receivedAt - sentAt, at: receivedAt }
 }
 
-/** The offset of the fastest round trip: relay queueing only ever adds delay, so the shortest trip is the most symmetric. */
-export function bestOffset(samples: readonly ClockSample[]): number | null {
+/**
+ * The offset of the fastest round trip: relay queueing only ever adds delay, so the shortest trip is the most
+ * symmetric. With `now`, samples older than CLOCK_SAMPLE_MAX_AGE_MS are ignored (clocks drift).
+ */
+export function bestOffset(samples: readonly ClockSample[], now?: number): number | null {
   let best: ClockSample | null = null
-  for (const sample of samples) if (!best || sample.rtt < best.rtt) best = sample
+  for (const sample of samples) {
+    if (now !== undefined && now - sample.at >= CLOCK_SAMPLE_MAX_AGE_MS) continue
+    if (!best || sample.rtt < best.rtt) best = sample
+  }
   return best ? best.offset : null
+}
+
+/**
+ * Whether a start scheduled at `scheduled` (local ms) should move to `better` (the same start converted with a newer
+ * clock estimate): only while neither is about to sound, only by a noticeable amount, and never to a start so far
+ * ahead that commitTransport would pull it in (that would only push the start back on every probe).
+ */
+export function shouldReschedule(scheduled: number | null, better: number | null, now: number): boolean {
+  if (scheduled === null || better === null) return false
+  if (scheduled - now < RESCHEDULE_MARGIN_MS || better - now < RESCHEDULE_MARGIN_MS) return false
+  if (better - now > MAX_START_AHEAD_MS) return false
+  return Math.abs(better - scheduled) >= RESCHEDULE_MIN_MS
 }
 
 /** A 16-hex room code from a typed code or a pasted invite link; null when there is none. */
@@ -634,6 +656,8 @@ export function useRoom(settings: Settings, update: SettingsUpdater) {
   const settingsRef = useRef(settings)
   const lastBroadcastCore = useRef('')
   const lastTransportKey = useRef('')
+  /** Local time of the start last handed to the engine (null when stopped). */
+  const committedStartsAt = useRef<number | null>(null)
   /** The running start was scheduled without a clock estimate of its source: re-align once one arrives. */
   const guessedStart = useRef(false)
   const knownPeers = useRef(new Set<string>())
@@ -657,7 +681,7 @@ export function useRoom(settings: Settings, update: SettingsUpdater) {
 
   const offsetFor = useCallback((actor: string): number | null => {
     if (actor === actorRef.current) return 0
-    return bestOffset(clockSamples.current.get(actor) ?? [])
+    return bestOffset(clockSamples.current.get(actor) ?? [], Date.now())
   }, [])
 
   const localStartsAt = useCallback((state: SharedState): number | null => {
@@ -690,6 +714,7 @@ export function useRoom(settings: Settings, update: SettingsUpdater) {
       startsAt: state.playing ? startsAt : null,
       eventId: `${key}:${Date.now()}`,
     }
+    committedStartsAt.current = command.startsAt
     debug('transport', { playing: command.playing, startsInMs: command.startsAt === null ? null : command.startsAt - Date.now() })
     setTransport(command)
   }, [localStartsAt, offsetFor])
@@ -774,6 +799,7 @@ export function useRoom(settings: Settings, update: SettingsUpdater) {
     sharedRef.current = EMPTY_STATE(actorRef.current, roomCore(settingsRef.current))
     lastBroadcastCore.current = ''
     lastTransportKey.current = ''
+    committedStartsAt.current = null
     showRoom(null)
     setPlayback(null)
     setTransport(null)
@@ -956,6 +982,12 @@ export function useRoom(settings: Settings, update: SettingsUpdater) {
             // That start was a guess (no estimate of the starter's clock yet): re-align once, on the right bar.
             lastTransportKey.current = ''
             commitTransport()
+          } else if (state.playing && shouldReschedule(committedStartsAt.current, localStartsAt(state), now)) {
+            // Nothing has sounded yet: move the start to the better estimate, silently. The shared start is the
+            // same; only its conversion to this clock improved.
+            debug('reschedule', { byMs: localStartsAt(state)! - committedStartsAt.current! })
+            lastTransportKey.current = ''
+            commitTransport()
           } else if (state.playing) {
             // A better estimate only refines the stored start (used by "resync" and the next start); restarting
             // audio for a few milliseconds would be far more noticeable than the error.
@@ -1003,12 +1035,18 @@ export function useRoom(settings: Settings, update: SettingsUpdater) {
           sourceStartsAt: message.startsAt ?? null,
         }
         lastBroadcastCore.current = coreKey(message.core!)
+        // A new start on another device's clock: measure that clock again now, so fresh estimates arrive within the
+        // start's lead time (and reschedule it before its first click if they differ).
+        const next = sharedRef.current
+        if (next.playing && next.source !== actor && `${next.playing}:${next.source}:${next.sourceStartsAt ?? ''}` !== lastTransportKey.current) {
+          probeBurst()
+        }
         update((prev) => withRoomCore(prev, message.core!))
         applyTransport()
         if (mode === 'join') finish(true)
       })
     })
-  }, [applyTransport, commitTransport, leave, localStartsAt, meetPeer, sendState, showRoom, startClock, stopClock, teardown, update])
+  }, [applyTransport, commitTransport, leave, localStartsAt, meetPeer, probeBurst, sendState, showRoom, startClock, stopClock, teardown, update])
 
   // Invite links are consumed once per app load (and survive a reload, since the URL keeps ?room=).
   useEffect(() => {
@@ -1053,6 +1091,7 @@ export function useRoom(settings: Settings, update: SettingsUpdater) {
     const startsAt = localStartsAt(state)
     if (!state.playing || startsAt === null) return
     setPlayback({ ...state.core, playing: true, startsAt })
+    committedStartsAt.current = startsAt
     setTransport({
       playing: true,
       startsAt,

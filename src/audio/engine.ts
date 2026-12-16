@@ -53,6 +53,8 @@ const STALE_AFTER = 0.2
 /** How long start() waits for custom sounds / the voice pack before playing with fallbacks (ms). */
 const LOAD_TIMEOUT_MS = 1500
 const RESUME_TIMEOUT_MS = 2000
+/** How long a shared start waits for a freshly resumed context's clock to start moving (ms). */
+const CLOCK_MOVE_TIMEOUT_MS = 200
 /** Mixer smoothing time constant (s). */
 const MIXER_RAMP = 0.015
 const PREVIEW_DELAY = 0.01
@@ -111,13 +113,70 @@ function outputLatency(ctx: AudioContext): number {
   return ctx.outputLatency || ctx.baseLatency || 0
 }
 
+/** Readings of the audio and wall clocks taken together, for mapping one onto the other. */
+export interface ClockReading {
+  /** ctx.currentTime (s). */
+  currentTime: number
+  /** Output latency the browser reports (s). */
+  latency: number
+  /** ctx.getOutputTimestamp(), when available. */
+  stamp: { contextTime?: number; performanceTime?: number } | null
+  /** performance.now() (ms). */
+  perfNow: number
+  /** Date.now() (ms). */
+  dateNow: number
+}
+
+/** The precise anchor is used only when it agrees with the coarse one within this much (s): a few render blocks. */
+const ANCHOR_TOLERANCE = 0.05
+
 /**
- * Map a shared wall-clock start (ms, Date.now() scale) onto this context's clock. Output latency is subtracted so
- * the first click is *heard* at that instant, also through slow outputs such as Bluetooth. It may be in the past (a
- * late joiner, a slow load): the sequencer then starts there and the engine skips what is already over.
+ * The context time *heard* at wall-clock instant `at` (ms, Date.now() scale). currentTime only advances once per
+ * render block (10–40 ms on phones and Bluetooth), so mapping from it alone is off by a different amount on each
+ * start; getOutputTimestamp() pairs the context time being heard with the exact performance.now() of that moment,
+ * output latency included. It is trusted only when it agrees with currentTime − latency within a few blocks;
+ * otherwise (missing API, zero stamps before the first render, a browser that leaves latency out) the coarse
+ * mapping is used.
+ */
+export function contextTimeAt(at: number, clock: ClockReading): number {
+  const ahead = (at - clock.dateNow) / 1000
+  const coarse = clock.currentTime - clock.latency
+  const { contextTime, performanceTime } = clock.stamp ?? {}
+  if (contextTime && performanceTime && Number.isFinite(contextTime) && Number.isFinite(performanceTime)) {
+    const heardNow = contextTime + (clock.perfNow - performanceTime) / 1000
+    if (Number.isFinite(heardNow) && Math.abs(heardNow - coarse) <= ANCHOR_TOLERANCE) return heardNow + ahead
+  }
+  return coarse + ahead
+}
+
+/**
+ * Map a shared wall-clock start (ms, Date.now() scale) onto this context's clock, so the first click is *heard* at
+ * that instant, also through slow outputs such as Bluetooth. It may be in the past (a late joiner, a slow load): the
+ * sequencer then starts there and the engine skips what is already over.
  */
 function sharedStartTime(ctx: AudioContext, sharedStartAt: number): number {
-  return ctx.currentTime + (sharedStartAt - Date.now()) / 1000 - outputLatency(ctx)
+  let stamp: ClockReading['stamp']
+  try {
+    stamp = typeof ctx.getOutputTimestamp === 'function' ? ctx.getOutputTimestamp() : null
+  } catch {
+    stamp = null
+  }
+  return contextTimeAt(sharedStartAt, {
+    currentTime: ctx.currentTime,
+    latency: outputLatency(ctx),
+    stamp,
+    perfNow: performance.now(),
+    dateNow: Date.now(),
+  })
+}
+
+/**
+ * A context can report 'running' a moment before its clock moves; an anchor taken then would make the start late.
+ * Resolves once currentTime has moved past `since` (at most CLOCK_MOVE_TIMEOUT_MS).
+ */
+async function clockMoving(ctx: AudioContext, since: number): Promise<void> {
+  const deadline = performance.now() + CLOCK_MOVE_TIMEOUT_MS
+  while (ctx.currentTime <= since && performance.now() < deadline) await delay(5)
 }
 
 function sameMixer(a: MixerSettings, b: MixerSettings): boolean {
@@ -306,8 +365,13 @@ export class MetronomeEngine {
       for (const [id, buffer] of this.customs) if (buffer === null) this.customs.delete(id)
       const loaded = this.prepare(this.currentSettings())
       if (!(await running)) throw new EngineError(MESSAGES.blocked)
+      const resumedAt = ctx.currentTime
       await Promise.race([loaded, delay(LOAD_TIMEOUT_MS)])
       if (token !== this.startToken) return
+      if (sharedStartAt !== undefined) {
+        await clockMoving(ctx, resumedAt)
+        if (token !== this.startToken) return
+      }
 
       const startTime = sharedStartAt === undefined
         ? ctx.currentTime + START_DELAY

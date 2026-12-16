@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   acceptsState, applyPresence, barMs, bestOffset, cleanName, clockSample, compareRevision, coreKey, fallbackName, nextBarTime, parseMessage,
-  lockRoomFields, parseRoomCode, playKey, presenceList, roomCore, settingsForRoom, stableJson, validCore, withRoomCore,
+  lockRoomFields, parseRoomCode, playKey, presenceList, roomCore, settingsForRoom, shouldReschedule, stableJson, validCore, withRoomCore,
   type PresenceMeta, type RoomCore,
 } from './room'
 import { createDefaultSettings, createSection, playbackSettings, selectSection } from '../core/settings'
@@ -67,6 +67,37 @@ describe('clock estimate', () => {
       { offset: 12, rtt: 40, at: 2 },
       { offset: 60, rtt: 120, at: 3 },
     ])).toBe(12)
+  })
+
+  it('ignores samples older than five minutes when given the time', () => {
+    const now = 10 * 60_000
+    const samples = [
+      { offset: 12, rtt: 40, at: now - 6 * 60_000 },
+      { offset: 60, rtt: 120, at: now - 1000 },
+    ]
+    expect(bestOffset(samples, now)).toBe(60)
+    expect(bestOffset(samples.slice(0, 1), now)).toBeNull()
+  })
+})
+
+describe('shouldReschedule', () => {
+  const now = 100_000
+  it('moves a start that has not sounded yet to a better estimate', () => {
+    expect(shouldReschedule(now + 1500, now + 1530, now)).toBe(true)
+    expect(shouldReschedule(now + 1500, now + 1470, now)).toBe(true)
+  })
+
+  it('leaves it alone when the change is negligible, or the start is about to sound or under way', () => {
+    expect(shouldReschedule(now + 1500, now + 1501, now)).toBe(false)
+    expect(shouldReschedule(now + 100, now + 140, now)).toBe(false)
+    expect(shouldReschedule(now - 500, now - 460, now)).toBe(false)
+    expect(shouldReschedule(now + 1500, now + 100, now)).toBe(false)
+    expect(shouldReschedule(null, now + 1500, now)).toBe(false)
+    expect(shouldReschedule(now + 1500, null, now)).toBe(false)
+  })
+
+  it('never moves a start further than a start can be ahead', () => {
+    expect(shouldReschedule(now + 1800, now + 5000, now)).toBe(false)
   })
 })
 
